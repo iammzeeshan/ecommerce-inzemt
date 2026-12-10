@@ -1,0 +1,16 @@
+{
+  "hero": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796744700/jjhastxyl7hmcidpzy4o.webp",
+  "products": {
+    "citrus": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890973/inzemt/products/sha256-b3b80b82da27cacc32efd0bac5ed5dc6f2d8f5183791f4114255a639676693c4.png",
+    "rose": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890974/inzemt/products/sha256-6636bed97f6e7d9c1873cddf0f209e203b984c65d25ecfed45cd495efc3bc82f.png",
+    "papaya": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890976/inzemt/products/sha256-373602b034da76f57671f6c52eafd18f2813d55e52296ba2a28d906eef358464.png",
+    "sandal": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890978/inzemt/products/sha256-363bd05ce05e951b12a04e2c7943f66be525e1eff1474e22768cca82af6c3be4.webp"
+  },
+  "ingredients": {
+    "orange": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890980/inzemt/site/sha256-cbd73b48520c0a0fcb9c9e9bb17e60eae0aa33c7058f3c1fb6753ac814eb306e.webp",
+    "rose": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890981/inzemt/site/sha256-e656757d655ada7049de65d5d9e05e5fb9fa03f329513f375f51a9c95592d6ba.webp",
+    "papaya": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890982/inzemt/site/sha256-e5ab700b9c6a40aebd7521ace80e852555e8fceccc9447902b6b8e1c642b2deb.webp",
+    "sandal": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890983/inzemt/site/sha256-94a06681ef8e572b39ae6396083e6e88d19b2b718644921b2f74707ae51aa318.webp"
+  },
+  "logo": "https://res.cloudinary.com/qqzd5k3t/image/upload/v1796890984/inzemt/site/sha256-53453892222505dc2bd4935c204514713d8eed6482ddde4645910c21ca1118fa.webp"
+}

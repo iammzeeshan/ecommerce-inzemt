@@ -1,0 +1,11 @@
+$kind: http-request
+name: PROFILE - Cancel Phone Change
+url: "{{endpoint}}/api/auth/profile/phone/change/cancel"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{token}}
+body:
+  type: json
+  content: "{}"
+order: 1652

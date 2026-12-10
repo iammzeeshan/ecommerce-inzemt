@@ -1,0 +1,72 @@
+.contact-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    color: #3c3c3c;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.contact-field input,
+.contact-field textarea {
+    width: 100%;
+    border: 1px solid #dededc;
+    border-radius: 2px;
+    outline: none;
+    background: #fff;
+    color: #292929;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.contact-field input {
+    height: 44px;
+    padding: 0 12px;
+}
+
+.contact-field textarea {
+    min-height: 135px;
+    resize: vertical;
+    padding: 12px;
+    line-height: 1.55;
+}
+
+.contact-field input:focus,
+.contact-field textarea:focus {
+    border-color: #fb9f36;
+    box-shadow: 0 0 0 3px rgba(251, 159, 54, .13);
+}
+
+.contact-field input::placeholder,
+.contact-field textarea::placeholder {
+    color: #aaa;
+    font-weight: 400;
+}
+
+.contact-feedback {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 11px 12px;
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.contact-feedback i {
+    flex: 0 0 auto;
+    font-size: 16px;
+}
+
+.contact-feedback--success {
+    border: 1px solid #c8dfca;
+    background: #f2faf2;
+    color: #285d31;
+}
+
+.contact-feedback--error {
+    border: 1px solid #edc6bd;
+    background: #fff6f3;
+    color: #914330;
+}

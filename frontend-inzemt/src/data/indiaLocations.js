@@ -1,0 +1,42 @@
+// Common city/town suggestions by state or union territory. The city field
+// remains free-text so smaller localities can still be entered.
+export const INDIA_LOCATIONS = {
+    "Andaman and Nicobar Islands": ["Sri Vijaya Puram", "Port Blair", "Diglipur", "Rangat", "Mayabunder", "Campbell Bay"],
+    "Andhra Pradesh": ["Amaravati", "Visakhapatnam", "Vijayawada", "Guntur", "Tirupati", "Nellore", "Kurnool", "Rajamahendravaram", "Kadapa", "Anantapur", "Kakinada", "Eluru", "Srikakulam", "Vizianagaram", "Machilipatnam", "Ongole", "Tenali", "Proddatur", "Chittoor", "Hindupur"],
+    "Arunachal Pradesh": ["Itanagar", "Naharlagun", "Pasighat", "Tawang", "Ziro", "Bomdila", "Tezu", "Aalo", "Roing", "Namsai", "Seppa", "Daporijo"],
+    Assam: ["Guwahati", "Silchar", "Dibrugarh", "Jorhat", "Tinsukia", "Tezpur", "Nagaon", "Bongaigaon", "Sivasagar", "Diphu", "North Lakhimpur", "Goalpara", "Barpeta"],
+    Bihar: ["Patna", "Gaya", "Bhagalpur", "Muzaffarpur", "Darbhanga", "Purnia", "Begusarai", "Ara", "Katihar", "Munger", "Chhapra", "Bettiah", "Bihar Sharif", "Samastipur", "Hajipur"],
+    Chandigarh: ["Chandigarh"],
+    Chhattisgarh: ["Raipur", "Bilaspur", "Durg", "Bhilai", "Korba", "Rajnandgaon", "Jagdalpur", "Ambikapur", "Raigarh", "Dhamtari"],
+    "Dadra and Nagar Haveli and Daman and Diu": ["Daman", "Diu", "Silvassa", "Amli"],
+    Delhi: ["New Delhi", "Delhi", "Dwarka", "Rohini", "Najafgarh", "Saket", "Shahdara", "Karol Bagh"],
+    Goa: ["Panaji", "Margao", "Vasco da Gama", "Mapusa", "Ponda", "Bicholim", "Curchorem"],
+    Gujarat: ["Ahmedabad", "Surat", "Vadodara", "Rajkot", "Bhavnagar", "Jamnagar", "Junagadh", "Gandhinagar", "Anand", "Bharuch", "Vapi", "Morbi", "Nadiad", "Mehsana", "Porbandar", "Bhuj", "Navsari", "Godhra", "Dahod"],
+    Haryana: ["Gurugram", "Faridabad", "Panipat", "Ambala", "Hisar", "Karnal", "Rohtak", "Sonipat", "Yamunanagar", "Panchkula", "Kurukshetra", "Rewari", "Sirsa", "Bhiwani", "Kaithal"],
+    "Himachal Pradesh": ["Shimla", "Dharamshala", "Mandi", "Solan", "Kullu", "Manali", "Bilaspur", "Chamba", "Hamirpur", "Una", "Nahan", "Palampur", "Kangra"],
+    "Jammu and Kashmir": ["Srinagar", "Jammu", "Anantnag", "Baramulla", "Udhampur", "Kathua", "Rajouri", "Sopore", "Pulwama", "Kupwara", "Doda", "Kishtwar", "Poonch", "Samba"],
+    Jharkhand: ["Ranchi", "Jamshedpur", "Dhanbad", "Bokaro Steel City", "Deoghar", "Hazaribagh", "Giridih", "Ramgarh", "Medininagar", "Chaibasa", "Dumka"],
+    Karnataka: ["Bengaluru", "Mysuru", "Mangaluru", "Hubballi", "Dharwad", "Belagavi", "Kalaburagi", "Davanagere", "Ballari", "Vijayapura", "Shivamogga", "Tumakuru", "Udupi", "Hassan", "Chikkamagaluru", "Raichur", "Bidar", "Kolar"],
+    Kerala: ["Thiruvananthapuram", "Kochi", "Kozhikode", "Thrissur", "Kollam", "Kannur", "Alappuzha", "Kottayam", "Palakkad", "Malappuram", "Kasaragod", "Pathanamthitta", "Idukki", "Wayanad"],
+    Ladakh: ["Leh", "Kargil", "Drass", "Diskit"],
+    Lakshadweep: ["Kavaratti", "Agatti", "Amini", "Andrott", "Minicoy", "Kadmat", "Kalpeni", "Kiltan", "Chetlat", "Bitra"],
+    "Madhya Pradesh": ["Bhopal", "Indore", "Jabalpur", "Gwalior", "Ujjain", "Sagar", "Rewa", "Satna", "Ratlam", "Dewas", "Khandwa", "Burhanpur", "Chhindwara", "Morena", "Shivpuri", "Khargone", "Betul"],
+    Maharashtra: ["Mumbai", "Pune", "Nagpur", "Nashik", "Thane", "Navi Mumbai", "Chhatrapati Sambhajinagar", "Solapur", "Kolhapur", "Amravati", "Nanded", "Sangli", "Jalgaon", "Akola", "Latur", "Satara", "Ratnagiri", "Chandrapur", "Dhule"],
+    Manipur: ["Imphal", "Thoubal", "Churachandpur", "Bishnupur", "Ukhrul", "Senapati", "Tamenglong", "Kakching"],
+    Meghalaya: ["Shillong", "Tura", "Jowai", "Nongpoh", "Williamnagar", "Baghmara", "Nongstoin", "Mairang"],
+    Mizoram: ["Aizawl", "Lunglei", "Champhai", "Kolasib", "Serchhip", "Lawngtlai", "Mamit", "Saitual"],
+    Nagaland: ["Kohima", "Dimapur", "Mokokchung", "Tuensang", "Wokha", "Mon", "Zunheboto", "Phek", "Kiphire", "Longleng", "Tseminyu", "Niuland"],
+    Odisha: ["Bhubaneswar", "Cuttack", "Rourkela", "Sambalpur", "Berhampur", "Puri", "Balasore", "Baripada", "Bhadrak", "Jharsuguda", "Jeypore", "Koraput", "Angul", "Dhenkanal", "Keonjhar"],
+    Puducherry: ["Puducherry", "Karaikal", "Mahe", "Yanam"],
+    Punjab: ["Amritsar", "Ludhiana", "Jalandhar", "Patiala", "Bathinda", "Mohali", "Hoshiarpur", "Moga", "Pathankot", "Firozpur", "Sangrur", "Kapurthala", "Gurdaspur", "Faridkot"],
+    Rajasthan: ["Jaipur", "Jodhpur", "Udaipur", "Kota", "Ajmer", "Bikaner", "Alwar", "Bharatpur", "Sikar", "Bhilwara", "Sri Ganganagar", "Pali", "Barmer", "Jaisalmer", "Chittorgarh", "Tonk", "Jhunjhunu"],
+    Sikkim: ["Gangtok", "Namchi", "Gyalshing", "Mangan", "Soreng", "Pakyong", "Rangpo", "Singtam"],
+    "Tamil Nadu": ["Chennai", "Coimbatore", "Madurai", "Tiruchirappalli", "Salem", "Tiruppur", "Erode", "Vellore", "Thoothukudi", "Dindigul", "Thanjavur", "Tirunelveli", "Kancheepuram", "Karur", "Nagercoil", "Cuddalore", "Sivakasi", "Hosur"],
+    Telangana: ["Hyderabad", "Warangal", "Karimnagar", "Nizamabad", "Khammam", "Mahbubnagar", "Ramagundam", "Adilabad", "Siddipet", "Suryapet", "Nalgonda", "Mancherial", "Jagtial", "Kothagudem"],
+    Tripura: ["Agartala", "Udaipur", "Dharmanagar", "Kailashahar", "Belonia", "Khowai", "Ambassa", "Sabroom"],
+    "Uttar Pradesh": ["Lucknow", "Kanpur", "Ghaziabad", "Agra", "Varanasi", "Meerut", "Prayagraj", "Bareilly", "Aligarh", "Moradabad", "Saharanpur", "Gorakhpur", "Jhansi", "Mathura", "Firozabad", "Noida", "Ayodhya", "Mirzapur", "Rampur", "Muzaffarnagar", "Etawah", "Sitapur"],
+    Uttarakhand: ["Dehradun", "Haridwar", "Rishikesh", "Haldwani", "Roorkee", "Rudrapur", "Kashipur", "Nainital", "Almora", "Pithoragarh", "Mussoorie", "Chamoli", "Tehri", "Uttarkashi"],
+    "West Bengal": ["Kolkata", "Howrah", "Asansol", "Siliguri", "Durgapur", "Darjeeling", "Kharagpur", "Haldia", "Bardhaman", "Malda", "Jalpaiguri", "Cooch Behar", "Baharampur", "Krishnanagar"]
+};
+
+export const INDIA_STATES = Object.keys(INDIA_LOCATIONS).sort((a, b) => a.localeCompare(b));

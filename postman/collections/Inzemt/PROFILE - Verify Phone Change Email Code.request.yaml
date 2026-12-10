@@ -1,0 +1,14 @@
+$kind: http-request
+name: PROFILE - Verify Phone Change Email Code
+url: "{{endpoint}}/api/auth/profile/phone/change/verify"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{token}}
+body:
+  type: json
+  content: |-
+    {
+      "otp": "{{phoneChangeOtp}}"
+    }
+order: 1651

@@ -1,0 +1,8 @@
+$kind: collection
+variables:
+  - key: endpoint
+    value: ""
+    disabled: false
+  - key: json_web_token_067j
+    secret: true
+    disabled: false

@@ -1,0 +1,28 @@
+$kind: http-request
+name: PAY - 1 Create Razorpay Order
+url: "{{endpoint}}/api/payments/create-order"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "shippingAddress": {
+            "name": "Test Customer",
+            "phone": "9876543210",
+            "email": "test@example.com",
+            "address": "12 Test Street",
+            "city": "Patna",
+            "state": "Bihar",
+            "postalCode": "800001"
+        },
+        "items": [
+            { "productId": "PASTE_PRODUCT_ID_FROM_GET_ALL_PRODUCTS", "quantity": 1 }
+        ]
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{json_web_token_067j}}"
+order: 5000

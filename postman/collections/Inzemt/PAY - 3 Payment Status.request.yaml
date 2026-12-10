@@ -1,0 +1,11 @@
+$kind: http-request
+name: PAY - 3 Payment Status (backend asks Razorpay)
+url: "{{endpoint}}/api/payments/status/ORDER_ID_FROM_STEP_1"
+method: GET
+headers:
+  Content-Type: application/json
+auth:
+  type: bearer
+  credentials:
+    token: "{{json_web_token_067j}}"
+order: 5200

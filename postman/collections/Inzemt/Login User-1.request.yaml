@@ -1,0 +1,15 @@
+$kind: http-request
+name: Login User
+url: "{{endpoint}}/api/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "name": "Zeeshan",
+        "email": "iammzeeshan2314@gmail.com",
+        "password": "Abcd1234@"
+    }
+order: 1555

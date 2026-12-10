@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{endpoint}}/api/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"name":"rahul","email":"user2314@gmail.com","password":"Abcd1234e23e4d34@"}'
+auth:
+  type: bearer
+  credentials:
+    token: ""
+order: 2000

@@ -1,0 +1,37 @@
+$kind: http-request
+name: ADMIN --Edit Single Product
+description: |-
+  Generated from cURL: curl --request PUT 'http://localhost:5001/api/products/PRODUCT_ID' \
+    --header 'Authorization: Bearer YOUR_ADMIN_TOKEN' \
+    --form 'name=Neem Face Wash' \
+    --form 'description=Gentle daily face wash' \
+    --form 'price=12.99' \
+    --form 'category=Skincare' \
+    --form 'stock=50' \
+    --form 'image=@/path/to/product-image.jpg'
+url: http://localhost:5001/api/products/PRODUCT_ID
+method: PUT
+headers:
+  Authorization: Bearer YOUR_ADMIN_TOKEN
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Neem Face Wash
+    - type: text
+      key: description
+      value: Gentle daily face wash
+    - type: text
+      key: price
+      value: "12.99"
+    - type: text
+      key: category
+      value: Skincare
+    - type: text
+      key: stock
+      value: "50"
+    - type: file
+      key: image
+      src: /path/to/product-image.jpg
+order: 8000

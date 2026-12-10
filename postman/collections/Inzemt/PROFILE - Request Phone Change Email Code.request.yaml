@@ -1,0 +1,14 @@
+$kind: http-request
+name: PROFILE - Request Phone Change Email Code
+url: "{{endpoint}}/api/auth/profile/phone/change/request"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{token}}
+body:
+  type: json
+  content: |-
+    {
+      "phone": "{{mobile}}"
+    }
+order: 1650

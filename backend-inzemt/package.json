@@ -1,0 +1,37 @@
+{
+  "name": "backend-inzemt",
+  "version": "1.0.0",
+  "description": "inzemt-backend",
+  "license": "ISC",
+  "author": "zeeshan",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "build": "npm --prefix ../frontend-inzemt run build",
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "test": "node --test",
+    "seed:products": "node scripts/seedProducts.js",
+    "cloudinary:sync-images": "node scripts/syncCloudinaryProjectImages.js",
+    "cloudinary:migrate-products": "node scripts/migrateProductImagesToCloudinary.js",
+    "users:normalize-phones": "node scripts/migratePhoneNumbers.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.13.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.5",
+    "pdfkit": "^0.21.0",
+    "razorpay": "^2.9.8"
+  },
+  "devDependencies": {
+    "nodemon": "3.1.11"
+  }
+}

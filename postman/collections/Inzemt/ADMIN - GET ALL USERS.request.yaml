@@ -1,0 +1,19 @@
+$kind: http-request
+name: ADMIN -- GET ALL USERS
+url: "{{endpoint}}/api/auth/users"
+method: GET
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "name": "Zeeshan",
+        "email": "iammzeeashan+inzemt@gmail.com",
+        "password": "Abcd1234@"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{json_web_token_067j}}"
+order: 4000
