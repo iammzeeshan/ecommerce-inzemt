@@ -1,12 +1,6 @@
 const nodemailer = require("nodemailer");
-const path = require("path");
-const fs = require("fs");
 
 let transporter;
-let logoBuffer; // undefined = not loaded yet, null = no logo available
-
-const logoPath = path.join(__dirname, "../assets/email/inzemt.webp");
-
 const readBoolean = (name, fallback) => {
     const value = process.env[name];
 
@@ -69,28 +63,13 @@ const getTransporter = () => {
             minVersion: "TLSv1.2"
         },
 
-        // Nodemailer must never read local files or URLs on its own. The logo is
-        // therefore loaded once below and attached as an in-memory Buffer.
-        // (Using `path:` for an attachment together with disableFileAccess
-        // fails with EFILEACCESS and made every email fail.)
+        // Nodemailer must never read local files or URLs on its own. Attachments
+        // are passed only as in-memory buffers.
         disableFileAccess: true,
         disableUrlAccess: true
     });
 
     return transporter;
-};
-
-const getLogo = () => {
-    if (logoBuffer !== undefined) return logoBuffer;
-
-    try {
-        logoBuffer = fs.readFileSync(logoPath);
-    } catch (error) {
-        logoBuffer = null;
-        console.warn("INZEMT email logo not found; emails will be sent without it.");
-    }
-
-    return logoBuffer;
 };
 
 const describeSmtpError = (error) => {
@@ -113,25 +92,12 @@ const sendEmail = async (to, subject, text, html, extraAttachments = []) => {
         cleanEnv(process.env.EMAIL_USER);
 
     try {
-        const attachments = [];
-
-        // Embed the INZEMT logo inline (referenced as cid:inzemtLogo in the template)
-        const logo = html ? getLogo() : null;
-        if (logo) {
-            attachments.push({
-                filename: "inzemt.webp",
-                content: logo,
-                contentType: "image/webp",
-                cid: "inzemtLogo",
-                contentDisposition: "inline"
-            });
-        }
-
-        if (Array.isArray(extraAttachments)) {
-            attachments.push(...extraAttachments.filter((attachment) =>
-                attachment && Buffer.isBuffer(attachment.content) && attachment.filename && attachment.contentType
-            ));
-        }
+        // Only attach explicitly supplied in-memory files, such as the GST invoice PDF.
+        const attachments = Array.isArray(extraAttachments)
+            ? extraAttachments.filter((attachment) =>
+                attachment && Buffer.isBuffer(attachment.content) && attachment.filename && attachment.contentType === 'application/pdf'
+            )
+            : [];
 
         const info = await getTransporter().sendMail({
             from,

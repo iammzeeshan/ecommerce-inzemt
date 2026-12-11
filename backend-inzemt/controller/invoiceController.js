@@ -12,12 +12,13 @@ function safeFilename(value) {
     return String(value || 'invoice').replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
-async function invoiceOrder(orderId, requester) {
+async function invoiceOrder(orderId, requester, { requireDelivered = false } = {}) {
     if (!mongoose.isValidObjectId(orderId)) return { status: 404, message: 'Order not found.' };
     const query = { _id: orderId };
     if (requester.role !== 'admin') query.user = requester._id;
     const order = await Order.findOne(query).select('-razorpaySignature');
     if (!order) return { status: 404, message: 'Order not found.' };
+    if (requireDelivered && order.orderStatus !== 'delivered') return { status: 409, message: 'The GST invoice will be available after the order is delivered.' };
     if (order.paymentStatus !== 'paid' || !order.razorpayPaymentId) return { status: 409, message: 'An invoice is available only after payment is verified.' };
     const existingInvoice = await Invoice.findOne({ order: order._id });
     if (order.orderStatus === 'cancelled' && !existingInvoice) {
@@ -36,7 +37,7 @@ async function invoiceOrder(orderId, requester) {
 
 async function downloadInvoice(req, res) {
     try {
-        const result = await invoiceOrder(req.params.orderId, req.user);
+        const result = await invoiceOrder(req.params.orderId, req.user, { requireDelivered: req.user.role !== 'admin' });
         if (result.status) return res.status(result.status).json({ message: result.message });
         const pdf = await renderInvoicePdf(result.invoice);
         res.set({ 'Content-Type': 'application/pdf', 'Content-Length': String(pdf.length), 'Content-Disposition': `attachment; filename="${safeFilename(result.invoice.invoiceNumber)}.pdf"`, 'Cache-Control': 'private, no-store' });
@@ -122,7 +123,7 @@ async function createShiprocketShipment(req, res) {
     try {
         requiredConfig();
         const order = await Order.findOneAndUpdate(
-            { _id: req.params.orderId, paymentStatus: 'paid', orderStatus: { $ne: 'cancelled' }, 'shipment.processing': { $ne: true }, 'shipment.status': { $nin: ['creation_unknown', 'awb_assignment_unknown'] } },
+            { _id: req.params.orderId, paymentProvider: { $ne: 'test' }, paymentStatus: 'paid', razorpayPaymentId: { $nin: [null, ''] }, orderStatus: { $ne: 'cancelled' }, 'shipment.processing': { $ne: true }, 'shipment.status': { $nin: ['creation_unknown', 'awb_assignment_unknown'] } },
             { $set: { 'shipment.processing': true, 'shipment.processingStartedAt': new Date() } },
             { new: true }
         ).select('-razorpaySignature');

@@ -43,7 +43,7 @@ function hasParcelDimensions(dimensions) {
 async function queueShipmentCreation(orderId) {
     if (!automaticCreationEnabled()) return false;
     const order = await Order.findById(orderId);
-    if (!order || order.paymentStatus !== 'paid' || !order.razorpayPaymentId || order.orderStatus === 'cancelled') return false;
+    if (!order || order.paymentProvider === 'test' || order.paymentStatus !== 'paid' || !order.razorpayPaymentId || order.orderStatus === 'cancelled') return false;
     if (order.shipment?.shiprocketOrderId || order.shipment?.status === 'creation_unknown') return false;
     if (!order.shipment) order.shipment = { provider: 'shiprocket' };
     order.shipment.autoCreateRequestedAt = order.shipment.autoCreateRequestedAt || new Date();
@@ -58,7 +58,7 @@ async function queuePickupSchedule(orderOrId) {
     const order = typeof orderOrId === 'object' && orderOrId?._id
         ? orderOrId
         : await Order.findById(orderOrId);
-    if (!order || order.paymentStatus !== 'paid' || !order.razorpayPaymentId || order.orderStatus === 'cancelled') return false;
+    if (!order || order.paymentProvider === 'test' || order.paymentStatus !== 'paid' || !order.razorpayPaymentId || order.orderStatus === 'cancelled') return false;
     if (!order.shipment?.shipmentId || !order.shipment?.awb || !order.shipment?.labelUrl || order.shipment.pickupScheduledAt) return false;
     if (order.shipment.pickupScheduleStatus === 'manual_required') return false;
     order.shipment.pickupScheduleStatus = 'queued';
@@ -77,6 +77,7 @@ async function processAutoCreateQueue() {
     try {
         const pending = await Order.find({
             paymentStatus: 'paid',
+            paymentProvider: { $ne: 'test' },
             orderStatus: { $ne: 'cancelled' },
             'shipment.autoCreateRequestedAt': { $ne: null },
             'shipment.nextAutoCreateAt': { $lte: now },
@@ -91,6 +92,7 @@ async function processAutoCreateQueue() {
                 {
                     _id: candidate._id,
                     paymentStatus: 'paid',
+                    paymentProvider: { $ne: 'test' },
                     orderStatus: { $ne: 'cancelled' },
                     'shipment.autoCreateRequestedAt': { $ne: null },
                     'shipment.nextAutoCreateAt': { $lte: now },
@@ -153,6 +155,7 @@ async function processAutoPickupQueue() {
     try {
         const pending = await Order.find({
             paymentStatus: 'paid',
+            paymentProvider: { $ne: 'test' },
             orderStatus: { $ne: 'cancelled' },
             'shipment.shipmentId': { $nin: ['', null] },
             'shipment.awb': { $nin: ['', null] },
@@ -168,6 +171,7 @@ async function processAutoPickupQueue() {
             const locked = await Order.findOneAndUpdate({
                 _id: candidate._id,
                 paymentStatus: 'paid',
+                paymentProvider: { $ne: 'test' },
                 orderStatus: { $ne: 'cancelled' },
                 'shipment.shipmentId': { $nin: ['', null] },
                 'shipment.awb': { $nin: ['', null] },
@@ -238,6 +242,7 @@ async function syncTrackedOrder(orderId) {
         {
             _id: orderId,
             paymentStatus: 'paid',
+            paymentProvider: { $ne: 'test' },
             'shipment.awb': { $nin: ['', null] },
             $or: [{ 'shipment.trackingSyncLockAt': null }, { 'shipment.trackingSyncLockAt': { $lte: stale } }]
         },
@@ -278,6 +283,7 @@ async function processTrackingFallback() {
         const terminal = ['delivered', 'rto_delivered', 'cancelled'];
         const due = await Order.find({
             paymentStatus: 'paid',
+            paymentProvider: { $ne: 'test' },
             'shipment.awb': { $nin: ['', null] },
             'shipment.status': { $nin: terminal },
             $or: [{ 'shipment.nextTrackingSyncAt': null }, { 'shipment.nextTrackingSyncAt': { $lte: now } }]

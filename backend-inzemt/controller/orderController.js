@@ -114,6 +114,9 @@ async function cancelOrder(req, res) {
     try {
         const order = await Order.findById(req.params.id);
         if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (order.paymentProvider === 'test') {
+            return res.status(409).json({ message: 'Local test orders cannot use the real refund or cancellation flow.' });
+        }
         const courierHasParcel = ['out_for_pickup', 'picked_up', 'handed_to_courier', 'in_transit', 'destination_hub', 'out_for_delivery', 'delivered', 'rto_initiated', 'rto_in_transit', 'rto_delivered'].includes(order.shipment?.status);
         if (DISPATCHED_STATUSES.has(order.orderStatus) || courierHasParcel) {
             return res.status(409).json({ message: 'An order that has been dispatched cannot be cancelled here. Contact the delivery partner and update the order after return confirmation.' });
@@ -282,7 +285,7 @@ async function getAnalytics(req, res) {
         if (end - start > 366 * 24 * 60 * 60 * 1000) return res.status(400).json({ message: 'Choose a range of one year or less.' });
 
         const [analytics] = await Order.aggregate([
-            { $match: { createdAt: { $gte: start, $lte: end } } },
+            { $match: { createdAt: { $gte: start, $lte: end }, paymentProvider: { $ne: 'test' } } },
             { $facet: {
                 summary: [{ $group: {
                     _id: null,

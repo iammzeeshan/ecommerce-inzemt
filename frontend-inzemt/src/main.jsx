@@ -17,6 +17,7 @@ import Ingredients from './components/Ingredients/Ingredients.jsx'
 import PrivacyPolicy from './components/PrivacyPolicy/PrivacyPolicy.jsx'
 import TermsConditions from './components/TermsConditions/TermsConditions.jsx'
 import Profile from './components/Profile/Profile.jsx'
+import OrderDetails from './components/Profile/OrderDetails.jsx'
 import Wishlist from './components/Wishlist/Wishlist.jsx'
 import AdminDashboard from './components/Admin/AdminDashboard.jsx'
 
@@ -35,6 +36,7 @@ const router = createBrowserRouter([
       { path: 'terms', element: <TermsConditions /> },
       { path: 'faq', element: <FAQ /> },
       { path: 'profile', element: <Profile /> },
+      { path: 'orders/:id', element: <OrderDetails /> },
       { path: 'wishlist', element: <Wishlist /> },
       { path: 'admin', element: <AdminDashboard /> },
     ],

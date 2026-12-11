@@ -18,7 +18,8 @@ function getOrderEmailTemplate({
     invoiceNumber,
     paymentId,
     refundLabel,
-    shippingAddress
+    shippingAddress,
+    shipmentDetails
 }) {
     const itemRows = items.map((item) => `
         <tr>
@@ -36,6 +37,14 @@ function getOrderEmailTemplate({
             </td>
         </tr>`).join('');
     const address = shippingAddress.map((line) => escapeHTML(line)).join('<br>');
+    const shipmentRows = shipmentDetails ? [
+        shipmentDetails.courierName ? `<p style="margin:0;color:#333333;font-size:13px;line-height:1.7;">Courier: <strong>${escapeHTML(shipmentDetails.courierName)}</strong></p>` : '',
+        shipmentDetails.awb ? `<p style="margin:6px 0 0;color:#333333;font-size:13px;line-height:1.7;">AWB / tracking ID: <strong>${escapeHTML(shipmentDetails.awb)}</strong></p>` : '',
+        shipmentDetails.expectedDeliveryAt ? `<p style="margin:6px 0 0;color:#333333;font-size:13px;line-height:1.7;">Estimated delivery (courier estimate): <strong>${escapeHTML(shipmentDetails.expectedDeliveryAt.toLocaleDateString('en-IN'))}</strong></p>` : '',
+        shipmentDetails.deliveredAt ? `<p style="margin:6px 0 0;color:#333333;font-size:13px;line-height:1.7;">Delivered at: <strong>${escapeHTML(shipmentDetails.deliveredAt.toLocaleString('en-IN'))}</strong></p>` : '',
+        shipmentDetails.trackingPageUrl ? `<p style="margin:12px 0 0;"><a href="${escapeHTML(shipmentDetails.trackingPageUrl)}" style="color:#89571e;font-size:13px;font-weight:700;">Track your order on INZEMT</a></p>` : '',
+        shipmentDetails.contactPageUrl ? `<p style="margin:8px 0 0;"><a href="${escapeHTML(shipmentDetails.contactPageUrl)}" style="color:#89571e;font-size:13px;">Contact support</a></p>` : `<p style="margin:8px 0 0;"><a href="mailto:${escapeHTML(shipmentDetails.supportEmail)}" style="color:#89571e;font-size:13px;">Contact support</a></p>`
+    ].filter(Boolean).join('') : '';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -49,7 +58,6 @@ function getOrderEmailTemplate({
         <tr><td align="center">
             <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:540px;background-color:#FFFFFF;border:1px solid #EEEEEA;border-radius:8px;overflow:hidden;">
                 <tr><td align="center" style="padding:30px 20px;">
-                    <img src="cid:inzemtLogo" alt="INZEMT" width="130" style="display:block;width:130px;max-width:100%;height:auto;margin:0 auto;border:0;">
                     <p style="margin:10px 0 0;color:#999999;font-size:10px;letter-spacing:3px;">BOTANICAL SKINCARE</p>
                 </td></tr>
                 <tr><td style="border-top:1px solid #EEEEEA;"></td></tr>
@@ -73,6 +81,12 @@ function getOrderEmailTemplate({
                         </td></tr>
                     </table>
                 </td></tr>
+                ${shipmentDetails ? `<tr><td style="padding:0 30px 24px;">
+                    <h2 style="margin:0 0 10px;color:#171717;font-size:15px;">Shipment update</h2>
+                    <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#FAF9F6;border:1px solid #EAE8E2;border-radius:8px;">
+                        <tr><td style="padding:16px 18px;">${shipmentRows}</td></tr>
+                    </table>
+                </td></tr>` : ''}
                 <tr><td style="padding:0 30px 24px;">
                     <h2 style="margin:0 0 10px;color:#171717;font-size:15px;">Order items</h2>
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border:1px solid #EAE8E2;border-radius:6px;border-collapse:collapse;">
@@ -102,7 +116,6 @@ function getOrderEmailTemplate({
                     <p style="margin:0;padding:15px;background-color:#FAF9F6;border:1px solid #EAE8E2;border-radius:8px;color:#555555;font-size:13px;line-height:1.8;">${address}</p>
                 </td></tr>
                 <tr><td align="center" style="border-top:1px solid #EEEEEA;padding:26px 15px 28px;">
-                    <img src="cid:inzemtLogo" alt="INZEMT" width="100" style="display:block;width:100px;max-width:100%;height:auto;margin:0 auto;border:0;">
                     <p style="margin:12px 0 0;color:#888888;font-size:12px;font-style:italic;">Care Inspired by Nature.</p>
                     <p style="margin:17px 0 0;color:#AAAAAA;font-size:10px;">© 2026 INZEMT. All rights reserved.</p>
                 </td></tr>

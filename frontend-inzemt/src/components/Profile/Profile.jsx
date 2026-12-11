@@ -13,7 +13,8 @@ function Profile() {
     const returnTo = location.state?.returnTo || "";
     const [mode, setMode] = useState(location.state?.authMode === "register" ? "register" : "login");
     const [isEditingProfile, setIsEditingProfile] = useState(false);
-    const [name, setName] = useState("");
+    const [firstName, setFirstName] = useState("");
+    const [lastName, setLastName] = useState("");
     const [email, setEmail] = useState("");
     const [verifyEmail, setVerifyEmail] = useState(session?.user?.email || "");
     const [password, setPassword] = useState("");
@@ -24,9 +25,8 @@ function Profile() {
     const [phoneChangeOtpPending, setPhoneChangeOtpPending] = useState(false);
     const [setupToken, setSetupToken] = useState("");
     const [registrationToken, setRegistrationToken] = useState("");
-    const [wantsAdminAccount, setWantsAdminAccount] = useState(false);
-    const [adminSignupCode, setAdminSignupCode] = useState("");
-    const [adminActivationCode, setAdminActivationCode] = useState("");
+    const [showNewPassword, setShowNewPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [profileName, setProfileName] = useState(session?.user?.name || "");
     const [profilePhone, setProfilePhone] = useState((session?.user?.phone || "").replace(/^\+91/, ""));
     const [profileAddress, setProfileAddress] = useState(() => ({
@@ -65,6 +65,27 @@ function Profile() {
         setError("");
         setNotice("");
         setOtpPopup("");
+    }
+
+    function promptCreateAccount(address, message = 'No account exists for this email. Please create an account first.') {
+        const nextEmail = String(address || verifyEmail || email).trim();
+        setEmail(nextEmail);
+        setVerifyEmail(nextEmail);
+        setOtp("");
+        setRegistrationToken("");
+        setMode("register");
+        setError("");
+        setOtpPopup("");
+        setNotice(message);
+    }
+
+    function promptSignIn(address, message = 'This email already has an account. Please sign in.') {
+        setEmail(String(address || email).trim());
+        setPassword("");
+        setMode("login");
+        setError("");
+        setOtpPopup("");
+        setNotice(message);
     }
 
     async function postAuth(path, body) {
@@ -111,14 +132,15 @@ function Profile() {
         setPassword("");
         setNewPassword("");
         setConfirmPassword("");
+        setFirstName("");
+        setLastName("");
+        setShowNewPassword(false);
+        setShowConfirmPassword(false);
         setOtp("");
         setPhoneChangeOtp("");
         setPhoneChangeOtpPending(false);
         setSetupToken("");
         setRegistrationToken("");
-        setWantsAdminAccount(false);
-        setAdminSignupCode("");
-        setAdminActivationCode("");
     }
 
     async function handleLogin(event) {
@@ -128,6 +150,10 @@ function Profile() {
         try {
             const { response, data } = await postAuth("login", { email: email.trim(), password });
             if (!response.ok) {
+                if (data.code === "ACCOUNT_NOT_FOUND") {
+                    promptCreateAccount(data.email || email, data.message);
+                    return;
+                }
                 if (data.code === "EMAIL_NOT_VERIFIED") {
                     setVerifyEmail(data.email || email.trim());
                     setMode("verify");
@@ -160,6 +186,10 @@ function Profile() {
             const nextEmail = email.trim();
             const { response, data } = await postAuth("register", { email: nextEmail });
             if (!response.ok) {
+                if (data.code === "USER_ALREADY_EXISTS") {
+                    promptSignIn(nextEmail, data.message);
+                    return;
+                }
                 throw new Error(data.message || "We couldn't create your account. Please try again.");
             }
             setVerifyEmail(data.email || nextEmail);
@@ -181,6 +211,10 @@ function Profile() {
             const nextEmail = email.trim();
             const { response, data } = await postAuth("request-login-otp", { email: nextEmail });
             if (!response.ok) {
+                if (data.code === "ACCOUNT_NOT_FOUND") {
+                    promptCreateAccount(data.email || nextEmail, data.message);
+                    return;
+                }
                 throw new Error(data.message || "We couldn't send a sign-in code.");
             }
             setVerifyEmail(nextEmail);
@@ -205,6 +239,10 @@ function Profile() {
                 otp: otp.trim(),
             });
             if (!response.ok) {
+                if (data.code === "ACCOUNT_NOT_FOUND") {
+                    promptCreateAccount(data.email || verifyEmail, data.message);
+                    return;
+                }
                 const message = data.message || "The verification code could not be accepted.";
                 if (data.code && data.code.startsWith("OTP_")) {
                     setOtpPopup(message);
@@ -236,6 +274,10 @@ function Profile() {
         try {
             const { response, data } = await postAuth("resend-otp", { email: verifyEmail.trim() });
             if (!response.ok) {
+                if (data.code === "ACCOUNT_NOT_FOUND") {
+                    promptCreateAccount(data.email || verifyEmail, data.message);
+                    return;
+                }
                 if (data.retryAfterSeconds) startResendCountdown(verifyEmail, data.retryAfterSeconds);
                 throw new Error(data.message || "We couldn't send another verification code.");
             }
@@ -265,41 +307,21 @@ function Profile() {
                     Authorization: "Bearer " + registrationToken,
                 },
                 body: JSON.stringify({
-                    name: name.trim(),
+                    name: [firstName.trim(), lastName.trim()].filter(Boolean).join(" "),
                     password: newPassword,
                     confirmPassword,
-                    adminSignup: wantsAdminAccount,
-                    adminSignupCode: wantsAdminAccount ? adminSignupCode.trim() : "",
                 }),
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.message || "We couldn't finish creating your account.");
+            if (!response.ok) {
+                if (data.code === "USER_ALREADY_EXISTS") {
+                    promptSignIn(data.email || verifyEmail, data.message);
+                    return;
+                }
+                throw new Error(data.message || "We couldn't finish creating your account.");
+            }
             storeSession(data);
             navigate(data.role === "admin" ? "/admin" : (returnTo || "/"), { replace: true, state: { welcome: true } });
-        } catch (requestError) {
-            setError(requestError.message || "The server could not be reached. Please try again.");
-        } finally {
-            setIsSubmitting(false);
-        }
-    }
-
-    async function handleActivateAdmin(event) {
-        event.preventDefault();
-        clearMessages();
-        setIsSubmitting(true);
-        try {
-            const response = await fetch(API_BASE_URL + "/api/auth/admin/activate", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: "Bearer " + session.token,
-                },
-                body: JSON.stringify({ adminSignupCode: adminActivationCode.trim() }),
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.message || "Administrator access could not be enabled.");
-            storeSession(data);
-            navigate("/admin", { replace: true });
         } catch (requestError) {
             setError(requestError.message || "The server could not be reached. Please try again.");
         } finally {
@@ -544,6 +566,10 @@ function Profile() {
         setPassword("");
         setNewPassword("");
         setConfirmPassword("");
+        setFirstName("");
+        setLastName("");
+        setShowNewPassword(false);
+        setShowConfirmPassword(false);
         setOtp("");
         setPhoneChangeOtp("");
         setPhoneChangeOtpPending(false);
@@ -605,6 +631,7 @@ function Profile() {
                 )}
                 {session?.user?.profileComplete && !isEditingProfile ? (
                     <>
+                        {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
                         {notice && <p role="status" className="mb-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
                         <h1 className="mb-3 text-3xl font-semibold text-[#34312d]">Welcome back, {session.user.name}</h1>
                         <div className="mb-6 flex min-w-0 items-center gap-4">
@@ -624,20 +651,7 @@ function Profile() {
                             <p className="font-semibold text-[#34312d]">Saved address</p>
                             <p>{[session.user.address?.apartment, session.user.address?.street, session.user.address?.landmark, session.user.address?.city, session.user.address?.state, session.user.address?.postalCode].filter(Boolean).join(", ")}</p>
                         </div>
-                        {session.user.role === "admin" ? (
-                            <button type="button" onClick={() => navigate("/admin")} className="mb-5 min-h-11 w-full rounded-lg bg-[#292929] px-4 text-sm font-semibold text-white hover:bg-[#e98b22]">Open admin dashboard</button>
-                        ) : (
-                            <details className="mb-5 rounded-xl border border-[#eee8de] bg-white p-4">
-                                <summary className="cursor-pointer text-sm font-semibold text-[#514a40]">Store owner? Activate administrator access</summary>
-                                <form onSubmit={handleActivateAdmin} className="mt-3 space-y-3">
-                                    <p className="text-xs leading-5 text-[#817a72]">This requires an allow-listed account email and the temporary setup code configured on the server.</p>
-                                    <input type="password" value={adminActivationCode} onChange={(event) => setAdminActivationCode(event.target.value)} required autoComplete="off" aria-label="Administrator setup code" placeholder="Administrator setup code" className={inputClass} />
-                                    <button type="submit" disabled={isSubmitting} className={secondaryButtonClass}>Activate administrator access</button>
-                                </form>
-                            </details>
-                        )}
-                        <MyOrders key={session.user._id} token={session.token} />
-                        <div className="flex flex-col gap-3 sm:flex-row">
+                        <div className="mb-5 grid gap-3 sm:grid-cols-2">
                             <button type="button" onClick={() => {
                                 setProfileName(session.user.name || "");
                                 setProfilePhone((session.user.phone || "").replace(/^\+91/, ""));
@@ -651,8 +665,12 @@ function Profile() {
                                     postalCode: session.user.address?.postalCode || "",
                                 });
                                 setIsEditingProfile(true);
-                            }} className="min-h-12 flex-1 rounded-lg bg-[#FB9F36] px-5 py-3 text-sm font-semibold text-white hover:bg-[#e88922]">Edit profile</button>
+                            }} className="min-h-12 w-full rounded-lg bg-[#FB9F36] px-5 py-3 text-sm font-semibold text-white hover:bg-[#e88922]">Edit profile</button>
+                            {session.user.role === "admin" && (
+                                <button type="button" onClick={() => navigate("/admin")} className="min-h-12 w-full rounded-lg bg-[#292929] px-4 text-sm font-semibold text-white hover:bg-[#e98b22]">Open admin dashboard</button>
+                            )}
                         </div>
+                        <MyOrders key={session.user._id} token={session.token} />
                     </>
                 ) : session || mode === "setup" ? (
                     <>
@@ -843,6 +861,7 @@ function Profile() {
                                 />
                             </label>
                             {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+                            {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
                             <button type="submit" disabled={isSubmitting} className={primaryButtonClass}>
                                 {isSubmitting ? "Sending code…" : "Send verification code"}
                             </button>
@@ -851,35 +870,44 @@ function Profile() {
                 ) : mode === "finishSignup" ? (
                     <>
                         <h1 className="mb-3 text-3xl font-semibold text-[#34312d]">Create your account</h1>
-                        <p className="mb-2 text-sm leading-6 text-[#6b665f]">Your email is verified. Add your name and choose a password.</p>
+                        <p className="mb-2 text-sm leading-6 text-[#6b665f]">Your email is verified. Add your first and last name, then choose a password.</p>
                         <p className="mb-8 break-all rounded-lg bg-[#f6f4f0] px-4 py-3 text-sm text-[#6b665f]">{verifyEmail}</p>
                         <form onSubmit={handleCreateAccount} className="space-y-5">
                             <label className="block text-sm font-medium text-[#34312d]">
-                                Name
-                                <input type="text" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required maxLength={100} className={inputClass} />
+                                First name
+                                <input type="text" value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="given-name" required maxLength={49} className={inputClass} />
+                            </label>
+                            <label className="block text-sm font-medium text-[#34312d]">
+                                Last name
+                                <input type="text" value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="family-name" required maxLength={50} className={inputClass} />
                             </label>
                             <label className="block text-sm font-medium text-[#34312d]">
                                 Create password
-                                <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" minLength={8} required className={inputClass} />
+                                <div className="relative mt-2">
+                                    <input type={showNewPassword ? "text" : "password"} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" minLength={8} required className={inputClass.replace("mt-2 ", "") + " pr-12"} />
+                                    <button type="button" onClick={() => setShowNewPassword((visible) => !visible)} aria-label={showNewPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-[#6b665f] hover:text-[#292929]">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                            {showNewPassword ? <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : <><path d="M3 3 21 21" /><path d="M10.6 5.1A11.5 11.5 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3 3.7M6.2 6.2C3.5 8.1 2 12 2 12s3.6 7 10 7c1.2 0 2.3-.2 3.3-.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>}
+                                        </svg>
+                                    </button>
+                                </div>
                                 <span className="mt-1 block text-xs font-normal text-[#817a72]">Use at least 8 characters.</span>
                             </label>
                             <label className="block text-sm font-medium text-[#34312d]">
                                 Confirm password
-                                <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required className={inputClass} />
+                                <div className="relative mt-2">
+                                    <input type={showConfirmPassword ? "text" : "password"} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required className={inputClass.replace("mt-2 ", "") + " pr-12"} />
+                                    <button type="button" onClick={() => setShowConfirmPassword((visible) => !visible)} aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"} className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-[#6b665f] hover:text-[#292929]">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                            {showConfirmPassword ? <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : <><path d="M3 3 21 21" /><path d="M10.6 5.1A11.5 11.5 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3 3.7M6.2 6.2C3.5 8.1 2 12 2 12s3.6 7 10 7c1.2 0 2.3-.2 3.3-.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>}
+                                        </svg>
+                                    </button>
+                                </div>
                             </label>
-                            <label className="flex items-start gap-2 rounded-lg border border-[#eee8de] bg-[#faf8f4] p-3 text-xs leading-5 text-[#514a40]">
-                                <input type="checkbox" checked={wantsAdminAccount} onChange={(event) => setWantsAdminAccount(event.target.checked)} className="mt-1 accent-[#FB9F36]" />
-                                <span><strong>Create a store administrator account.</strong> This works only for email addresses approved by the store owner.</span>
-                            </label>
-                            {wantsAdminAccount && <label className="block text-sm font-medium text-[#34312d]">
-                                Administrator setup code
-                                <input type="password" value={adminSignupCode} onChange={(event) => setAdminSignupCode(event.target.value)} autoComplete="off" required className={inputClass} />
-                                <span className="mt-1 block text-xs font-normal text-[#817a72]">The store owner sets this code on the server. It is never saved in the account.</span>
-                            </label>}
                             {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
                             {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
                             <button type="submit" disabled={isSubmitting || !registrationToken} className={primaryButtonClass}>
-                                {isSubmitting ? "Creating account…" : wantsAdminAccount ? "Create administrator account" : "Create account"}
+                                {isSubmitting ? "Creating account…" : "Create account"}
                             </button>
                         </form>
                     </>
@@ -912,6 +940,7 @@ function Profile() {
                                 />
                             </label>
                             {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+                            {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
                             <button type="submit" disabled={isSubmitting} className={primaryButtonClass}>
                                 {isSubmitting ? "Signing in…" : "Sign in with password"}
                             </button>

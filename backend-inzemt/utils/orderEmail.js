@@ -73,6 +73,48 @@ const ORDER_STATUS_MESSAGES = {
     }
 };
 
+const SHIPMENT_EMAIL_STATUSES = new Set([
+    'shipped', 'out_for_delivery', 'delivered', 'delayed', 'delivery_failed', 'rto_initiated', 'rto_delivered'
+]);
+
+function getStorefrontBaseUrl() {
+    const configured = String(process.env.STORE_FRONTEND_URL || 'https://ecommerce-inzemt.onrender.com').trim();
+    if (!configured) return '';
+    try {
+        const url = new URL(configured);
+        const isLocalHost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        if (url.username || url.password || url.search || url.hash) return '';
+        if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocalHost)) return '';
+        return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+    } catch {
+        return '';
+    }
+}
+
+function getShipmentEmailDetails(order, status) {
+    if (!SHIPMENT_EMAIL_STATUSES.has(status)) return null;
+    const shipment = order.shipment || {};
+    const baseUrl = getStorefrontBaseUrl();
+    const history = Array.isArray(shipment.trackingHistory) ? shipment.trackingHistory : [];
+    const deliveredEvent = status === 'delivered'
+        ? history.filter((event) => event.status === 'delivered' && event.verified !== false)
+            .sort((a, b) => new Date(a.eventAt || a.observedAt || 0) - new Date(b.eventAt || b.observedAt || 0)).at(-1)
+        : null;
+    const deliveredAt = deliveredEvent?.eventAt || deliveredEvent?.observedAt || (status === 'delivered' ? shipment.statusUpdatedAt : null);
+    const expectedDeliveryAt = shipment.expectedDeliveryAt && !Number.isNaN(new Date(shipment.expectedDeliveryAt).getTime())
+        ? new Date(shipment.expectedDeliveryAt)
+        : null;
+    return {
+        courierName: shipment.courierName || '',
+        awb: shipment.awb || '',
+        expectedDeliveryAt,
+        deliveredAt: deliveredAt && !Number.isNaN(new Date(deliveredAt).getTime()) ? new Date(deliveredAt) : null,
+        trackingPageUrl: baseUrl ? `${baseUrl}/orders/${encodeURIComponent(String(order._id))}` : '',
+        contactPageUrl: baseUrl ? `${baseUrl}/contact` : '',
+        supportEmail: 'support@inzemt.info'
+    };
+}
+
 function buildOrderStatusEmail(order, user, status, invoice = null) {
     const statusMessage = ORDER_STATUS_MESSAGES[status];
     if (!statusMessage || !user?.email) return null;
@@ -117,6 +159,17 @@ function buildOrderStatusEmail(order, user, status, invoice = null) {
     const refundLabel = status === 'cancelled' && order.paymentStatus === 'paid'
         ? (order.refundStatus === 'processed' ? `Refund completed: ${formatINR(order.refundedAmount || order.amount)}` : 'Refund requested; processing time depends on your bank.')
         : '';
+    const shipmentDetails = getShipmentEmailDetails(order, status);
+    const shipmentText = shipmentDetails ? [
+        '',
+        'Shipment details:',
+        ...(shipmentDetails.courierName ? [`Courier: ${shipmentDetails.courierName}`] : []),
+        ...(shipmentDetails.awb ? [`AWB / tracking ID: ${shipmentDetails.awb}`] : []),
+        ...(shipmentDetails.expectedDeliveryAt ? [`Estimated delivery (courier estimate): ${shipmentDetails.expectedDeliveryAt.toLocaleDateString('en-IN')}`] : []),
+        ...(shipmentDetails.deliveredAt ? [`Delivered at: ${shipmentDetails.deliveredAt.toLocaleString('en-IN')}`] : []),
+        ...(shipmentDetails.trackingPageUrl ? [`Track your order: ${shipmentDetails.trackingPageUrl}`] : []),
+        ...(shipmentDetails.contactPageUrl ? [`Contact support: ${shipmentDetails.contactPageUrl}`] : [`Contact support: mailto:${shipmentDetails.supportEmail}`])
+    ] : [];
     const text = [
         `Customer: ${user.name || 'Customer'} (${user.email})`,
         '',
@@ -129,6 +182,7 @@ function buildOrderStatusEmail(order, user, status, invoice = null) {
         `Payment ID: ${paymentLabel}`,
         ...(refundLabel ? [refundLabel] : []),
         `Latest update: ${String(status).replaceAll('_', ' ')}`,
+        ...shipmentText,
         '',
         'Shipping address:',
         ...shippingLines,
@@ -145,7 +199,8 @@ function buildOrderStatusEmail(order, user, status, invoice = null) {
         paymentId: paymentLabel,
         refundLabel,
         shippingAddress: shippingLines,
-        invoiceNumber: invoice?.invoiceNumber || ''
+        invoiceNumber: invoice?.invoiceNumber || '',
+        shipmentDetails
     });
 
     return {
@@ -167,7 +222,7 @@ async function sendOrderStatusEmail(order, status) {
     if (!latestOrder) throw new Error(`Order ${order._id} could not be loaded for its status email.`);
     if (!user?.email) throw new Error(`No email address is available for order ${order._id}.`);
 
-    const invoice = status === 'confirmed' ? await Invoice.findOne({ order: latestOrder._id }) : null;
+    const invoice = status === 'delivered' ? await Invoice.findOne({ order: latestOrder._id }) : null;
     const email = buildOrderStatusEmail(latestOrder, user, status, invoice);
     const attachments = invoice ? [{
         filename: `${invoice.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`,
@@ -177,7 +232,7 @@ async function sendOrderStatusEmail(order, status) {
     try {
         await sendEmail(email.to, email.subject, email.text, email.html, attachments);
         if (invoice) {
-            invoice.events.push({ action: 'emailed', detail: 'Invoice attached to the order confirmation email.' });
+            invoice.events.push({ action: 'emailed', detail: 'Invoice attached to the delivery confirmation email.' });
             await invoice.save();
         }
     } catch (error) {
@@ -190,10 +245,15 @@ async function sendOrderStatusEmail(order, status) {
     return true;
 }
 
-const TRACKING_EMAIL_STATUSES = new Set([
-    'shipped', 'pickup_scheduled', 'picked_up', 'in_transit', 'out_for_delivery',
-    'delayed', 'delivery_failed', 'delivered', 'rto_initiated', 'rto_delivered'
-]);
+function trackingEmailForStatus(status) {
+    if (['picked_up', 'handed_to_courier', 'shipped'].includes(status)) {
+        return { notificationKey: 'shipment_dispatched', emailStatus: 'shipped', legacyKeys: ['picked_up', 'handed_to_courier', 'shipped'] };
+    }
+    if (['out_for_delivery', 'delivered', 'delayed', 'delivery_failed', 'rto_initiated', 'rto_delivered'].includes(status)) {
+        return { notificationKey: status, emailStatus: status, legacyKeys: [status] };
+    }
+    return null;
+}
 
 async function sendPendingShipmentStatusEmails(order) {
     if (!order?._id) return 0;
@@ -208,12 +268,18 @@ async function sendPendingShipmentStatusEmails(order) {
     let sent = 0;
     try {
         const alreadyNotified = new Set(claimed.shipment.notifiedTrackingStatuses || []);
-        const pending = [...new Set((claimed.shipment.trackingHistory || []).map((event) => event.status))]
-            .filter((status) => TRACKING_EMAIL_STATUSES.has(status) && !alreadyNotified.has(status));
-        for (const status of pending) {
-            await sendOrderStatusEmail(claimed, status);
-            claimed.shipment.notifiedTrackingStatuses.push(status);
-            alreadyNotified.add(status);
+        const pendingByKey = new Map();
+        for (const event of claimed.shipment.trackingHistory || []) {
+            if (event.verified === false) continue;
+            if (['delayed', 'delivery_failed', 'rto_initiated'].includes(event.status) && event.status !== claimed.shipment.status) continue;
+            const notification = trackingEmailForStatus(event.status);
+            if (!notification || notification.legacyKeys.some((key) => alreadyNotified.has(key))) continue;
+            if (!pendingByKey.has(notification.notificationKey)) pendingByKey.set(notification.notificationKey, notification);
+        }
+        for (const notification of pendingByKey.values()) {
+            await sendOrderStatusEmail(claimed, notification.emailStatus);
+            claimed.shipment.notifiedTrackingStatuses.push(notification.notificationKey);
+            alreadyNotified.add(notification.notificationKey);
             await claimed.save();
             sent += 1;
         }
@@ -226,4 +292,4 @@ async function sendPendingShipmentStatusEmails(order) {
     }
 }
 
-module.exports = { buildOrderStatusEmail, sendOrderStatusEmail, sendPendingShipmentStatusEmails };
+module.exports = { buildOrderStatusEmail, sendOrderStatusEmail, sendPendingShipmentStatusEmails, trackingEmailForStatus };

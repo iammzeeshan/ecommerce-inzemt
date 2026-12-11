@@ -104,6 +104,7 @@ export default function Checkout() {
     const [processing, setProcessing] = useState("");
     const [failure, setFailure] = useState(null);
     const [pending, setPending] = useState(null);
+    const [testPaymentEnabled, setTestPaymentEnabled] = useState(false);
     const { products: catalog } = useProducts();
     const amount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const displayAmount = serverAmount ?? amount;
@@ -116,8 +117,14 @@ export default function Checkout() {
         savedAddress.state && /^\d{6}$/.test(String(savedAddress.postalCode || ""))
     );
 
-    // Start downloading Razorpay in the background so the payment window opens instantly.
-    useEffect(() => { loadRazorpayScript().catch(() => {}); }, []);
+    useEffect(() => {
+        if (!session?.token) return undefined;
+        let active = true;
+        api("/api/payments/test-mode", session.token)
+            .then((result) => { if (active) setTestPaymentEnabled(Boolean(result.enabled)); })
+            .catch(() => { if (active) setTestPaymentEnabled(false); });
+        return () => { active = false; };
+    }, [session?.token]);
 
     if (!items.length && !order && !failure && !pending && step !== "complete") return <Navigate to="/shop" replace />;
 
@@ -171,14 +178,58 @@ export default function Checkout() {
         return match ? match.id : item.id;
     }
 
+    function checkoutPayload() {
+        return {
+            shippingAddress: {
+                name: customer.fullName,
+                phone: customer.phone,
+                email: customer.email,
+                address: customer.address,
+                landmark: customer.landmark,
+                city: customer.city,
+                state: customer.state,
+                postalCode: customer.pincode,
+            },
+            items: items.map((item) => ({
+                productId: resolveProductId(item),
+                name: item.title,
+                quantity: item.quantity,
+            })),
+        };
+    }
+
+    async function startTestPayment(outcome) {
+        const purchasedItems = items.map((item) => ({ ...item }));
+        setLoading(true);
+        setNotice("");
+        setFailure(null);
+        setRetryAvailable(false);
+        try {
+            const result = await api("/api/payments/test-order", session.token, {
+                method: "POST",
+                body: { ...checkoutPayload(), outcome },
+            });
+            setServerAmount(result.amount);
+            if (result.paymentStatus === "paid") paymentSucceeded(result, purchasedItems);
+            else paymentFailed(result.orderId, "The payment was simulated as failed. Your cart is unchanged.", { testMode: true });
+        } catch (error) {
+            setLoading(false);
+            setRetryAvailable(true);
+            setNotice(`${error.message} Your cart is unchanged.`);
+        }
+    }
+
     function paymentSucceeded(result, purchasedItems) {
         // Refresh inventory the next time the shop is opened after backend
         // confirmation; pending/failed payments never invalidate stock data.
-        invalidateProductsCache();
+        const testMode = result.paymentProvider === "test";
+        if (!testMode) invalidateProductsCache();
         setOrder({
             orderId: result.orderId,
             amount: result.amount,
             paymentStatus: "paid",
+            paymentProvider: result.paymentProvider || "razorpay",
+            testMode,
             paymentId: result.paymentId,
             paymentMethod: result.paymentMethod,
             paymentReference: result.paymentReference,
@@ -233,23 +284,7 @@ export default function Checkout() {
             await loadRazorpayScript();
             created = await api("/api/payments/create-order", session.token, {
                 method: "POST",
-                body: {
-                    shippingAddress: {
-                        name: customer.fullName,
-                        phone: customer.phone,
-                        email: customer.email,
-                        address: customer.address,
-                        landmark: customer.landmark,
-                        city: customer.city,
-                        state: customer.state,
-                        postalCode: customer.pincode,
-                    },
-                    items: items.map((item) => ({
-                        productId: resolveProductId(item),
-                        name: item.title,
-                        quantity: item.quantity,
-                    })),
-                },
+                body: checkoutPayload(),
             });
         } catch (error) {
             setLoading(false);
@@ -384,17 +419,17 @@ export default function Checkout() {
             <main className="min-h-[70vh] bg-[#f6f6f4] px-4 py-12 text-[#272727]">
                 <section className="mx-auto mt-6 max-w-xl border border-gray-200 bg-white p-7 text-center shadow-sm sm:p-11">
                     <span className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-full bg-red-50 text-3xl text-red-600"><i className="ri-close-line" aria-hidden="true" /></span>
-                    <p className="text-[10px] font-bold tracking-[.16em] text-gray-500">{failure.refunded ? "ORDER CANCELLED · REFUND CONFIRMED" : "PAYMENT FAILED"}</p>
+                    <p className="text-[10px] font-bold tracking-[.16em] text-gray-500">{failure.testMode ? "LOCAL TEST · PAYMENT FAILED" : failure.refunded ? "ORDER CANCELLED · REFUND CONFIRMED" : "PAYMENT FAILED"}</p>
                     <h1 className="mt-2 text-3xl font-semibold">{failure.refunded ? "Your order was cancelled and refunded" : "Your payment didn’t go through"}</h1>
                     <p role="alert" className="mx-auto mt-3 max-w-md text-sm leading-6 text-gray-600">{failure.reason}</p>
-                    <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-gray-500">{failure.refunded ? "Razorpay confirmed the refund request. Your bank may take 5–7 working days to return the money." : "Your cart is saved. If money was deducted, your bank returns it after the payment is confirmed as failed."}</p>
+                    <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-gray-500">{failure.testMode ? "No money was charged. Your cart is unchanged." : failure.refunded ? "Razorpay confirmed the refund request. Your bank may take 5–7 working days to return the money." : "Your cart is saved. If money was deducted, your bank returns it after the payment is confirmed as failed."}</p>
                     <div className="my-6 space-y-3 bg-gray-50 p-4 text-left text-sm">
                         <div className="flex justify-between gap-4"><span className="text-gray-500">Order reference</span><strong className="break-all">{failure.orderId}</strong></div>
                         <div className="flex justify-between gap-4"><span className="text-gray-500">Payment status</span><strong className={failure.refunded ? "text-green-700" : "text-red-700"}>{failure.refunded ? "REFUNDED" : "FAILED"}</strong></div>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                         <button type="button" onClick={() => { setFailure(null); setStep("payment"); }} className="min-h-12 bg-[#292929] px-5 text-sm font-semibold text-white hover:bg-[#e98b22]">Try payment again</button>
-                        <button type="button" onClick={() => navigate("/shop")} className="min-h-12 border border-[#292929] px-5 text-sm font-semibold text-[#292929] hover:border-[#e98b22] hover:text-[#e98b22]">Back to shop</button>
+                        <button type="button" onClick={() => failure.testMode ? navigate(`/orders/${failure.orderId}`) : navigate("/shop")} className="min-h-12 border border-[#292929] px-5 text-sm font-semibold text-[#292929] hover:border-[#e98b22] hover:text-[#e98b22]">{failure.testMode ? "View failed test order" : "Back to shop"}</button>
                     </div>
                 </section>
             </main>
@@ -408,13 +443,15 @@ export default function Checkout() {
                     <span className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-full bg-orange-50 text-3xl text-[#ef922a]">
                         <i className={order.preview ? "ri-eye-line" : "ri-check-line"} aria-hidden="true" />
                     </span>
-                    <p className="text-[10px] font-bold tracking-[.16em] text-gray-500">{order.preview ? "CHECKOUT PREVIEW" : "PAYMENT SUCCESSFUL"}</p>
+                    <p className="text-[10px] font-bold tracking-[.16em] text-gray-500">{order.preview ? "CHECKOUT PREVIEW" : order.testMode ? "LOCAL TEST · PAID" : "PAYMENT SUCCESSFUL"}</p>
                     <h1 className="mt-2 text-3xl font-semibold">{order.preview ? "Confirmation screen" : "Thank you for your order"}</h1>
                     <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-gray-600">
                         {order.preview
                             ? "This is only a preview; no order was placed and no payment was taken."
-                            : order.paymentStatus === "paid"
-                                ? "Your payment was verified and your order is confirmed. A confirmation email is on its way."
+                            : order.testMode
+                                ? "The test order is recorded as paid. No money was charged, inventory was not changed, and this order cannot create a real courier booking."
+                                : order.paymentStatus === "paid"
+                                    ? "Your payment was verified and your order is confirmed. A confirmation email is on its way."
                                 : "Your order request is received. Payment is pending store verification."}
                     </p>
                     <div className="my-6 space-y-3 bg-gray-50 p-4 text-left text-sm">
@@ -422,11 +459,14 @@ export default function Checkout() {
                         {order.paymentId && <div className="flex justify-between gap-4"><span className="text-gray-500">Payment ID</span><strong className="break-all">{order.paymentId}</strong></div>}
                         {order.paymentReference && <div className="flex justify-between gap-4"><span className="text-gray-500">{order.paymentReferenceType === "rrn" ? "RRN / UTR" : order.paymentReferenceType === "utr" ? "UTR" : order.paymentReferenceType === "arn" ? "ARN" : order.paymentReferenceType === "bank_transaction_id" ? "Bank transaction ID" : order.paymentReferenceType === "upi_transaction_id" ? "UPI transaction ID" : "Payment reference"}</span><strong className="break-all">{order.paymentReference}</strong></div>}
                         <div className="flex justify-between gap-4"><span className="text-gray-500">Products total</span><strong>{money(order.amount)}</strong></div>
-                        <div className="flex justify-between gap-4"><span className="text-gray-500">Payment status</span><strong>{order.preview ? "PREVIEW ONLY" : order.paymentStatus === "paid" ? "PAID" : "PENDING VERIFICATION"}</strong></div>
+                        <div className="flex justify-between gap-4"><span className="text-gray-500">Payment status</span><strong>{order.preview ? "PREVIEW ONLY" : order.paymentStatus === "paid" ? order.testMode ? "PAID · TEST" : "PAID" : "CHECKING PAYMENT"}</strong></div>
                     </div>
-                    <button type="button" onClick={() => navigate("/shop")} className="inline-flex min-h-12 items-center justify-center gap-2 bg-[#292929] px-7 text-sm font-semibold text-white hover:bg-[#e98b22]">
-                        Continue shopping <i className="ri-arrow-right-line" aria-hidden="true" />
-                    </button>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        {!order.preview && <button type="button" onClick={() => navigate(`/orders/${order.orderId}`)} className="min-h-12 border border-[#292929] px-5 text-sm font-semibold text-[#292929] hover:border-[#e98b22] hover:text-[#e98b22]">View order / track shipment</button>}
+                        <button type="button" onClick={() => navigate("/shop")} className="inline-flex min-h-12 items-center justify-center gap-2 bg-[#292929] px-7 text-sm font-semibold text-white hover:bg-[#e98b22]">
+                            Continue shopping <i className="ri-arrow-right-line" aria-hidden="true" />
+                        </button>
+                    </div>
                 </section>
             </main>
         );
@@ -491,6 +531,15 @@ export default function Checkout() {
                                     </button>
                                     <p className="mx-auto mt-3 max-w-sm text-[10px] leading-5 text-gray-500">Your order is confirmed only after the payment provider verifies payment.</p>
                                 </div>
+
+                                {testPaymentEnabled && <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                                    <p className="text-xs font-bold uppercase tracking-wide text-amber-900">Local test payment</p>
+                                    <p className="mt-1 text-xs leading-5 text-amber-900">No money is charged. This creates a clearly marked test order and does not book a real courier.</p>
+                                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                                        <button type="button" onClick={() => startTestPayment("paid")} disabled={loading} className="min-h-11 rounded bg-green-700 px-3 py-2 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50">{loading ? "Saving test order…" : "Simulate successful payment"}</button>
+                                        <button type="button" onClick={() => startTestPayment("failed")} disabled={loading} className="min-h-11 rounded border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-50 disabled:opacity-50">{loading ? "Saving test order…" : "Simulate failed payment"}</button>
+                                    </div>
+                                </div>}
 
                                 {notice && <p role="alert" className="mt-4 border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-800"><i className="ri-information-line mr-2" aria-hidden="true" />{notice}</p>}
                                 {import.meta.env.DEV && <button type="button" className="mx-auto mt-4 block text-[10px] text-[#a76518] underline underline-offset-4" onClick={previewConfirmation}>Preview confirmation screen (no order or payment)</button>}

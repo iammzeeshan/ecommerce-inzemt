@@ -35,7 +35,7 @@ const trackingEventSchema = new mongoose.Schema({
 }, { _id: false });
 
 const shipmentSchema = new mongoose.Schema({
-    provider: { type: String, enum: ['shiprocket'], default: 'shiprocket' },
+    provider: { type: String, enum: ['shiprocket', 'test'], default: 'shiprocket' },
     shiprocketOrderId: { type: String, default: '' },
     shipmentId: { type: String, default: '' },
     channelId: { type: String, default: '' },
@@ -84,6 +84,7 @@ const orderSchema = new mongoose.Schema({
     shippingAddress: { type: shippingAddressSchema, required: true },
     amount: { type: Number, required: true, min: 1 },
     currency: { type: String, enum: ['INR'], default: 'INR', required: true },
+    paymentProvider: { type: String, enum: ['razorpay', 'test'], default: 'razorpay', required: true, index: true },
     paymentStatus: {
         type: String,
         enum: ['created', 'processing', 'paid', 'failed'],

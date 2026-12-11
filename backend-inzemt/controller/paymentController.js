@@ -10,6 +10,7 @@ const { sendOrderStatusEmail } = require('../utils/orderEmail');
 const { getOrCreateInvoice } = require('../utils/invoiceUtils');
 const { normalizeIndianPhone } = require('../utils/phoneUtils');
 const { queueShipmentCreation } = require('../utils/shipmentWorkers');
+const { testPaymentsEnabled } = require('../utils/testMode');
 const { restockRefundedOrder } = require('./orderController');
 const {
     PAYABLE_STATUSES,
@@ -124,10 +125,64 @@ async function createOrder(req, res) {
     }
 }
 
+function getTestPaymentMode(req, res) {
+    return res.status(200).json({ enabled: req.user?.role === 'admin' && testPaymentsEnabled() });
+}
+
+async function createTestOrder(req, res) {
+    if (req.user?.role !== 'admin') return res.status(403).json({ message: 'Only a store administrator can create a local test order.' });
+    if (!testPaymentsEnabled()) return res.status(404).json({ message: 'Local test payments are unavailable.' });
+    const outcome = String(req.body?.outcome || '').trim().toLowerCase();
+    if (!['paid', 'failed'].includes(outcome)) {
+        return res.status(400).json({ message: 'Choose a simulated paid or failed payment.' });
+    }
+
+    try {
+        const shippingAddress = normalizeShippingAddress(req.body.shippingAddress || req.body.customer);
+        const accountPhone = normalizeIndianPhone(req.user.phone);
+        if (!accountPhone) return res.status(400).json({ message: 'Save a valid mobile number in your profile before checkout.' });
+        if (shippingAddress.phone !== accountPhone) {
+            return res.status(400).json({ message: 'Use the mobile number saved in your profile for this order.' });
+        }
+        shippingAddress.email = req.user.email;
+        const { items, amount } = await buildTrustedOrderItems(req.body.items, findDatabaseProduct);
+        const paid = outcome === 'paid';
+        const order = await Order.create({
+            user: req.user._id,
+            items,
+            shippingAddress,
+            amount,
+            currency: 'INR',
+            paymentProvider: 'test',
+            paymentStatus: paid ? 'paid' : 'failed',
+            orderStatus: paid ? 'confirmed' : 'cancelled',
+            paymentMethod: 'test',
+            paidAt: paid ? new Date() : null,
+            failureReason: paid ? null : 'Payment was simulated as failed in local test mode.'
+        });
+
+        return res.status(201).json({
+            orderId: String(order._id),
+            amount: order.amount / 100,
+            currency: order.currency,
+            paymentProvider: 'test',
+            paymentStatus: order.paymentStatus,
+            orderStatus: order.orderStatus,
+            paymentMethod: 'test',
+            paidAt: order.paidAt
+        });
+    } catch (error) {
+        if (error.status) return res.status(error.status).json({ message: error.message });
+        console.error('Could not create local test order:', error.message);
+        return res.status(500).json({ message: 'The local test order could not be created.' });
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* 2. SETTLE (mark paid, cut stock, empty cart, send email) - once    */
 /* ------------------------------------------------------------------ */
 async function settlePaidOrder(order, paymentId, signature, gatewayPayment = null) {
+    if (order.paymentProvider === 'test') throw paymentError(409, 'Local test orders cannot be settled by Razorpay.');
     let settlement;
     try {
         settlement = await mongoose.connection.transaction(async (session) => {
@@ -326,6 +381,7 @@ function paymentSummary(order) {
         amount: order.amount / 100,
         currency: order.currency,
         paymentStatus: order.paymentStatus,
+        paymentProvider: order.paymentProvider || 'razorpay',
         orderStatus: order.orderStatus,
         refundStatus: order.refundStatus || 'none',
         paymentId: order.razorpayPaymentId || null,
@@ -675,4 +731,4 @@ async function webhook(req, res) {
     }
 }
 
-module.exports = { createOrder, verifyPayment, getPaymentStatus, webhook, claimWebhookEvent };
+module.exports = { createOrder, createTestOrder, getTestPaymentMode, verifyPayment, getPaymentStatus, webhook, claimWebhookEvent };

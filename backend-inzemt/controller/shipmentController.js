@@ -6,6 +6,17 @@ const ShiprocketWebhookEvent = require('../model/ShiprocketWebhookEvent');
 const { getTrackingByAwb, checkServiceability, schedulePickup, generateManifest, generateShiprocketInvoice, cancelShipment } = require('../utils/shiprocketClient');
 const { mergeTracking, normalizeStatus, parseEventDate, trackingParts } = require('../utils/shipmentTracking');
 const { sendPendingShipmentStatusEmails } = require('../utils/orderEmail');
+const { testPaymentsEnabled } = require('../utils/testMode');
+
+const TEST_SHIPMENT_STEPS = [
+    ['shipment_booked', 'Local test: order handed to Blue Dart for shipment simulation.'],
+    ['awb_assigned', 'Local test: simulated tracking ID assigned.'],
+    ['pickup_scheduled', 'Local test: courier pickup scheduled.'],
+    ['picked_up', 'Local test: courier picked up the parcel.'],
+    ['in_transit', 'Local test: parcel is moving through the courier network.'],
+    ['out_for_delivery', 'Local test: parcel is out for delivery.'],
+    ['delivered', 'Local test: parcel marked delivered.']
+];
 
 const ALLOWED_WEBHOOK_STATUSES = new Set([
     'awb_assigned', 'label_generated', 'pickup_scheduled', 'pickup_queued', 'manifest_generated',
@@ -116,7 +127,7 @@ async function shiprocketWebhook(req, res) {
     let processingFailed = false;
     let matchedOrder = null;
     try {
-        const match = { paymentStatus: 'paid' };
+        const match = { paymentStatus: 'paid', paymentProvider: { $ne: 'test' }, 'shipment.provider': { $ne: 'test' } };
         if (parsed.awb) match['shipment.awb'] = parsed.awb;
         if (parsed.shipmentId) match['shipment.shipmentId'] = parsed.shipmentId;
         matchedOrder = await Order.findOne(match);
@@ -170,9 +181,55 @@ async function getPaidOrder(id) {
     if (!mongoose.isValidObjectId(id)) return { error: { status: 404, message: 'Order not found.' } };
     const order = await Order.findById(id).select('-razorpaySignature');
     if (!order) return { error: { status: 404, message: 'Order not found.' } };
+    if (order.paymentProvider === 'test') return { error: { status: 409, message: 'Local test orders cannot be sent to a real courier.' } };
     if (order.paymentStatus !== 'paid' || !order.razorpayPaymentId) return { error: { status: 409, message: 'Only backend-verified paid orders can use Shiprocket.' } };
     if (order.orderStatus === 'cancelled') return { error: { status: 409, message: 'A cancelled order cannot use Shiprocket.' } };
     return { order };
+}
+
+async function advanceTestShipment(req, res) {
+    if (!testPaymentsEnabled()) return res.status(404).json({ message: 'Local shipment simulation is unavailable.' });
+    if (!mongoose.isValidObjectId(req.params.orderId)) return res.status(404).json({ message: 'Order not found.' });
+
+    try {
+        const order = await Order.findById(req.params.orderId).select('-razorpaySignature');
+        if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (order.paymentProvider !== 'test' || order.paymentStatus !== 'paid') {
+            return res.status(409).json({ message: 'Only paid local test orders can use shipment simulation.' });
+        }
+        if (order.orderStatus === 'cancelled' || order.orderStatus === 'delivered') {
+            return res.status(409).json({ message: 'This test shipment is already in a final state.' });
+        }
+
+        const currentIndex = TEST_SHIPMENT_STEPS.findIndex(([status]) => status === order.shipment?.status);
+        const nextStep = TEST_SHIPMENT_STEPS[currentIndex + 1];
+        if (!nextStep) return res.status(409).json({ message: 'The test shipment is already delivered.' });
+        if (String(req.body?.status || '') !== nextStep[0]) {
+            return res.status(409).json({ message: `Advance the test shipment to ${nextStep[0]} next.` });
+        }
+
+        const [status, description] = nextStep;
+        const now = new Date();
+        if (!order.shipment) order.shipment = { provider: 'test' };
+        order.shipment.provider = 'test';
+        order.shipment.courierName = 'Blue Dart (test)';
+        order.shipment.trackingUrl = '';
+        if (status === 'awb_assigned') order.shipment.awb = `TEST-${String(order._id).slice(-8).toUpperCase()}`;
+        mergeTracking(order, [{ status, description, eventAt: now }], {
+            currentStatus: status,
+            source: 'admin',
+            verified: true,
+            now
+        });
+        order.shipment.lastSyncedAt = now;
+        order.shipment.syncStatus = 'synced';
+        order.shipment.lastSyncError = '';
+        await order.save();
+        return res.status(200).json({ order: orderResponse(order), testMode: true });
+    } catch (error) {
+        console.error('Could not advance local test shipment:', error.message);
+        return res.status(500).json({ message: 'The local shipment status could not be updated.' });
+    }
 }
 
 function orderResponse(order) {
@@ -347,4 +404,4 @@ async function cancelShiprocketShipment(req, res) {
     }
 }
 
-module.exports = { cancelShiprocketShipment, createManifest, createShiprocketInvoice, getCourierServiceability, requestPickup, shiprocketWebhook, syncOrderTracking };
+module.exports = { advanceTestShipment, cancelShiprocketShipment, createManifest, createShiprocketInvoice, getCourierServiceability, requestPickup, shiprocketWebhook, syncOrderTracking };

@@ -35,12 +35,6 @@ const generateRegistrationToken = (email) => {
 
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 
-const secureCodeMatches = (provided, expected) => {
-    const supplied = Buffer.from(String(provided || ''), 'utf8');
-    const configured = Buffer.from(String(expected || ''), 'utf8');
-    return supplied.length > 0 && supplied.length === configured.length && crypto.timingSafeEqual(supplied, configured);
-};
-const allowedAdminEmails = () => String(process.env.ADMIN_EMAILS || '').split(',').map((email) => normalizeEmail(email)).filter(Boolean);
 
 const createOtp = () => crypto.randomInt(0, 1000000).toString().padStart(6, '0');
 
@@ -308,9 +302,10 @@ const verifyOtp = async (req, res) => {
 
         const registration = await PendingRegistration.findOne({ email }).select(OTP_FIELDS);
         if (!registration) {
-            return res.status(400).json({
-                code: 'OTP_INVALID',
-                message: 'The email or verification code is incorrect.'
+            return res.status(404).json({
+                code: 'ACCOUNT_NOT_FOUND',
+                email,
+                message: 'No account or active signup was found for this email. Please create an account first.'
             });
         }
 
@@ -345,9 +340,10 @@ const sendOtpForExistingAccount = async (req, res) => {
     try {
         const user = await User.findOne({ email }).select(OTP_FIELDS);
         if (!user) {
-            return res.status(200).json({
-                code: 'OTP_SENT_IF_ACCOUNT_EXISTS',
-                message: 'If an account exists for that email, a verification code has been sent.'
+            return res.status(404).json({
+                code: 'ACCOUNT_NOT_FOUND',
+                email,
+                message: 'No account exists for this email. Please create an account first.'
             });
         }
 
@@ -398,9 +394,10 @@ const resendOtp = async (req, res) => {
         const target = user || registration;
 
         if (!target) {
-            return res.status(200).json({
-                code: 'OTP_SENT_IF_ACCOUNT_EXISTS',
-                message: 'If an account exists for that email, a verification code has been sent.'
+            return res.status(404).json({
+                code: 'ACCOUNT_NOT_FOUND',
+                email,
+                message: 'No account exists for this email. Please create an account first.'
             });
         }
 
@@ -444,14 +441,6 @@ const completeRegistration = async (req, res) => {
     const password = String(req.body.password || '');
     const confirmPassword = String(req.body.confirmPassword || '');
     const email = normalizeEmail(req.registrationEmail);
-    const wantsAdmin = req.body.adminSignup === true;
-    const requestedAdminEmailAllowed = allowedAdminEmails().includes(email);
-    if (wantsAdmin && (!requestedAdminEmailAllowed || !secureCodeMatches(req.body.adminSignupCode, process.env.ADMIN_SIGNUP_CODE))) {
-        return res.status(403).json({
-            code: 'ADMIN_SIGNUP_NOT_ALLOWED',
-            message: 'Administrator setup is not enabled for this email or the setup code is incorrect.'
-        });
-    }
 
     if (!name || name.length > 100) {
         return res.status(400).json({ code: 'NAME_REQUIRED', message: 'Enter your name.' });
@@ -482,7 +471,7 @@ const completeRegistration = async (req, res) => {
             name,
             email,
             password: await bcrypt.hash(password, 10),
-            role: wantsAdmin ? 'admin' : 'user',
+            role: 'user',
             verified: true,
             profileComplete: false
         });
@@ -505,23 +494,10 @@ const completeRegistration = async (req, res) => {
     }
 };
 
-const activateAdmin = async (req, res) => {
-    if (req.user.role === 'admin') return res.status(200).json(sessionResponse(req.user));
-    if (!allowedAdminEmails().includes(normalizeEmail(req.user.email)) || !secureCodeMatches(req.body?.adminSignupCode, process.env.ADMIN_SIGNUP_CODE)) {
-        return res.status(403).json({
-            code: 'ADMIN_SIGNUP_NOT_ALLOWED',
-            message: 'Administrator setup is not enabled for this email or the setup code is incorrect.'
-        });
-    }
-    try {
-        req.user.role = 'admin';
-        await req.user.save();
-        return res.status(200).json(sessionResponse(req.user));
-    } catch (error) {
-        console.error('Could not activate administrator account:', error.name);
-        return res.status(500).json({ message: 'Administrator access could not be enabled.' });
-    }
-};
+const activateAdmin = async (req, res) => res.status(403).json({
+    code: 'ADMIN_ACCESS_DATABASE_MANAGED',
+    message: 'Administrator access is assigned by the store owner.'
+});
 
 const requestPhoneChangeOtp = async (req, res) => {
     const phone = normalizeIndianPhone(req.body.phone);
@@ -861,14 +837,21 @@ const loginUser = async (req, res) => {
 
     try {
         const user = await User.findOne({ email });
-        if (!user || !(await bcrypt.compare(password, user.password))) {
+        if (!user) {
+            return res.status(404).json({
+                code: 'ACCOUNT_NOT_FOUND',
+                email,
+                message: 'No account exists for this email. Please create an account first.'
+            });
+        }
+        if (!(await bcrypt.compare(password, user.password))) {
             return res.status(401).json({
                 code: 'INVALID_CREDENTIALS',
                 message: 'Invalid email or password.'
             });
         }
 
-        if (!user.verified) {
+        if (!user.verified && user.role !== 'admin') {
             return res.status(403).json({
                 code: 'EMAIL_NOT_VERIFIED',
                 email: user.email,

@@ -57,26 +57,12 @@ const getOTPTemplate = (name, otp, options = {}) => {
                             overflow: hidden;
                         ">
 
-                        <!-- HEADER / LOGO -->
+                        <!-- HEADER -->
 
                         <tr>
                             <td align="center" style="
                                 padding: 30px 20px;
                             ">
-
-                                <img
-                                    src="cid:inzemtLogo"
-                                    alt="INZEMT"
-                                    width="130"
-                                    style="
-                                        display: block;
-                                        width: 130px;
-                                        max-width: 100%;
-                                        height: auto;
-                                        margin: 0 auto;
-                                        border: 0;
-                                    "
-                                />
 
                                 <p style="
                                     margin: 10px 0 0;
@@ -252,20 +238,6 @@ const getOTPTemplate = (name, otp, options = {}) => {
                                 border-top: 1px solid #EEEEEA;
                                 padding: 28px 15px 30px;
                             ">
-
-                                <img
-                                    src="cid:inzemtLogo"
-                                    alt="INZEMT"
-                                    width="100"
-                                    style="
-                                        display: block;
-                                        width: 100px;
-                                        max-width: 100%;
-                                        height: auto;
-                                        margin: 0 auto;
-                                        border: 0;
-                                    "
-                                />
 
                                 <p style="
                                     margin: 12px 0 18px;
