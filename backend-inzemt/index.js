@@ -16,6 +16,10 @@ const { shiprocketWebhook } = require("./controller/shipmentController");
 const { startShipmentWorkers } = require("./utils/shipmentWorkers");
 
 const app = express();
+// Render terminates public traffic at its proxy. Trust exactly that hop so
+// per-IP rate limits see the visitor's address without trusting all headers.
+if (process.env.RENDER === 'true') app.set('trust proxy', 1);
+
 const authRateLimit = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
