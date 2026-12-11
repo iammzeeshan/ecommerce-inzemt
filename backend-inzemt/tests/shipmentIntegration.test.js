@@ -92,6 +92,69 @@ test('fake paid order completes a fully mocked prepaid Shiprocket flow without r
     }
 });
 
+test('a definite AWB rejection keeps its Shiprocket reason and lets the admin retry the existing shipment', async () => {
+    const savedEnv = saveEnvironment();
+    const savedFetch = global.fetch;
+    const calls = [];
+    let rejectFirstAssignment = true;
+    resetTokenCacheForTests();
+    Object.assign(process.env, {
+        SHIPROCKET_EMAIL: 'fake-api-user@example.invalid',
+        SHIPROCKET_PASSWORD: 'fake-password-only-for-this-test',
+        SHIPROCKET_BASE_URL: 'https://apiv2.shiprocket.in/v1/external',
+        SHIPROCKET_PICKUP_LOCATION: 'FAKE_TEST_PICKUP',
+        SHIPROCKET_PICKUP_POSTCODE: '100001',
+        SHIPROCKET_CHANNEL_ID: '13263932'
+    });
+    global.fetch = async (input, options = {}) => {
+        const url = new URL(String(input));
+        calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+        if (url.pathname.endsWith('/auth/login')) return jsonResponse(200, { token: 'mock-only-token' });
+        if (url.pathname.endsWith('/courier/serviceability/')) {
+            return jsonResponse(200, { data: { available_courier_companies: [{ courier_company_id: 42, courier_name: 'Mock Courier', freight_charge: 25 }] } });
+        }
+        if (url.pathname.endsWith('/courier/assign/awb') && rejectFirstAssignment) {
+            rejectFirstAssignment = false;
+            return jsonResponse(422, { message: 'Insufficient wallet balance for AWB assignment.' });
+        }
+        if (url.pathname.endsWith('/courier/assign/awb')) {
+            return jsonResponse(200, { awb_assign_status: 1, response: { data: { awb_code: 'FAKE-AWB-RETRY-001', courier_name: 'Mock Courier' } } });
+        }
+        if (url.pathname.endsWith('/courier/generate/label')) return jsonResponse(200, { label_url: 'https://mock.invalid/fake-label.pdf' });
+        throw new Error(`Unexpected mocked Shiprocket call: ${url.pathname}`);
+    };
+
+    try {
+        const order = {
+            _id: 'FAKE-INZEMT-ORDER-RETRY',
+            paymentStatus: 'paid',
+            orderStatus: 'confirmed',
+            razorpayPaymentId: 'FAKE-RAZORPAY-PAYMENT-RETRY',
+            amount: 10000,
+            items: [{ product: 'FAKE-PRODUCT-001', name: 'Mock Soap', price: 100, quantity: 1, hsnCode: '3401' }],
+            shippingAddress: { name: 'Fake Customer', phone: '9000000000', email: 'fake@example.invalid', address: '1 Test Road', city: 'Test City', state: 'Test State', postalCode: '200002', country: 'India' },
+            shipment: { shiprocketOrderId: '700101', shipmentId: '700102', status: 'awb_assignment_failed' },
+            async save() { return this; }
+        };
+        const dimensions = { weightKg: 0.5, lengthCm: 10, breadthCm: 10, heightCm: 5 };
+
+        await assert.rejects(createShipmentForOrder(order, dimensions, '42'), /Insufficient wallet balance/);
+        assert.equal(order.shipment.status, 'awb_assignment_failed');
+        assert.equal(order.shipment.syncStatus, 'failed');
+        assert.match(order.shipment.lastSyncError, /Insufficient wallet balance/);
+
+        const updated = await createShipmentForOrder(order, dimensions, '42');
+        assert.equal(updated.shipment.awb, 'FAKE-AWB-RETRY-001');
+        assert.equal(updated.shipment.status, 'label_ready');
+        assert.equal(calls.filter((call) => call.url.pathname.endsWith('/orders/create/adhoc')).length, 0, 'retry must reuse the existing Shiprocket order');
+        assert.equal(calls.filter((call) => call.url.pathname.endsWith('/courier/assign/awb')).length, 2);
+    } finally {
+        global.fetch = savedFetch;
+        resetTokenCacheForTests();
+        restoreEnvironment(savedEnv);
+    }
+});
+
 test('unpaid orders are rejected before configuration or any Shiprocket request', async () => {
     const savedEnv = saveEnvironment();
     const savedFetch = global.fetch;

@@ -90,7 +90,12 @@ async function apiRequest(path, { method = 'GET', body, query } = {}, retried = 
             : response.status === 429 || response.status >= 500
                 ? `Shiprocket is temporarily unavailable (HTTP ${response.status}). Retry later.`
                 : `Shiprocket rejected the request (HTTP ${response.status}). Check the order, pickup, postcode, and parcel details.`;
-        throw shiprocketError(response.status === 401 ? 503 : response.status >= 500 || response.status === 429 ? 502 : 422, message, code);
+        const providerReason = shiprocketResponseReason(data);
+        throw shiprocketError(
+            response.status === 401 ? 503 : response.status >= 500 || response.status === 429 ? 502 : 422,
+            providerReason ? `${message} Shiprocket response: ${providerReason}` : message,
+            code
+        );
     }
     return data;
 }
@@ -117,6 +122,35 @@ function istOrderDate(date) {
 
 function responseData(data) {
     return data?.response?.data || data?.response || data?.data || data || {};
+}
+
+function safeProviderText(value) {
+    if (typeof value !== 'string') return '';
+    return value
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email redacted]')
+        .replace(/\b(?:\+?91[-\s]?)?[6-9]\d{9}\b/g, '[phone redacted]')
+        .replace(/\b\d{6}\b/g, '[postcode redacted]')
+        .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+        .replace(/\b(password|token|secret)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+        .trim()
+        .slice(0, 180);
+}
+
+function shiprocketResponseReason(data) {
+    const result = responseData(data);
+    return [
+        data?.message, result?.message, data?.error, result?.error,
+        result?.error_message, result?.awb_assign_error, result?.remarks
+    ].map(safeProviderText).find(Boolean) || '';
+}
+
+function awbFailureMessage(data, context) {
+    const result = responseData(data);
+    const providerReason = shiprocketResponseReason(data) || safeProviderText(result?.awb_assign_message);
+    const assignmentStatus = data?.awb_assign_status ?? result?.awb_assign_status;
+    const statusNote = assignmentStatus === undefined ? '' : ` (AWB assignment status: ${String(assignmentStatus).slice(0, 20)}).`;
+    return `${context}${providerReason ? ` Shiprocket response: ${providerReason}` : statusNote}`;
 }
 
 function extractAwb(data) {
@@ -206,19 +240,22 @@ async function createShipmentForOrder(order, dimensions, courierId = '') {
                     method: 'POST', body: { shipment_id: Number(order.shipment.shipmentId), courier_id: Number(selected.courierId) }
                 });
             } catch (error) {
-                order.shipment.status = 'awb_assignment_unknown';
-                order.shipment.syncStatus = 'manual_required';
-                order.shipment.lastSyncError = 'AWB assignment needs Shiprocket reconciliation before retry.';
+                const rejected = error.status === 422 || error.status === 400;
+                order.shipment.status = rejected ? 'awb_assignment_failed' : 'awb_assignment_unknown';
+                order.shipment.syncStatus = rejected ? 'failed' : 'manual_required';
+                order.shipment.lastSyncError = rejected
+                    ? String(error.message || 'Shiprocket rejected AWB assignment. Correct the issue and retry.').slice(0, 300)
+                    : 'AWB assignment needs Shiprocket reconciliation before retry.';
                 await order.save().catch(() => {});
                 throw error;
             }
             const awb = extractAwb(awbResponse);
             if (!awb) {
                 order.shipment.status = 'awb_assignment_failed';
-                order.shipment.syncStatus = 'retrying';
-                order.shipment.lastSyncError = 'Shiprocket has the order record but did not return an AWB. Retry or choose a courier in the admin panel.';
+                order.shipment.syncStatus = 'failed';
+                order.shipment.lastSyncError = awbFailureMessage(awbResponse, 'Shiprocket has the order record but did not return an AWB.');
                 await order.save();
-                throw shiprocketError(502, 'Shiprocket has the order record but did not return an AWB. Retry or choose a courier in the admin panel.');
+                throw shiprocketError(502, `${order.shipment.lastSyncError} Check the Shiprocket wallet and courier assignment settings, then retry.`);
             }
             order.shipment.awb = String(awb);
             order.shipment.courierName = String(extractCourier(awbResponse) || selected.name).slice(0, 120);
@@ -310,19 +347,22 @@ async function createShipmentForOrder(order, dimensions, courierId = '') {
                 method: 'POST', body: { shipment_id: Number(order.shipment.shipmentId), courier_id: Number(selected.courierId) }
             });
         } catch (error) {
-            order.shipment.status = 'awb_assignment_unknown';
-            order.shipment.syncStatus = 'manual_required';
-            order.shipment.lastSyncError = 'AWB assignment needs Shiprocket reconciliation before retry.';
+            const rejected = error.status === 422 || error.status === 400;
+            order.shipment.status = rejected ? 'awb_assignment_failed' : 'awb_assignment_unknown';
+            order.shipment.syncStatus = rejected ? 'failed' : 'manual_required';
+            order.shipment.lastSyncError = rejected
+                ? String(error.message || 'Shiprocket rejected AWB assignment. Correct the issue and retry.').slice(0, 300)
+                : 'AWB assignment needs Shiprocket reconciliation before retry.';
             await order.save().catch(() => {});
             throw error;
         }
         const awb = extractAwb(awbResponse);
         if (!awb) {
             order.shipment.status = 'awb_assignment_failed';
-            order.shipment.syncStatus = 'retrying';
-            order.shipment.lastSyncError = 'Shiprocket created the order but did not return an AWB. Retry AWB assignment.';
+            order.shipment.syncStatus = 'failed';
+            order.shipment.lastSyncError = awbFailureMessage(awbResponse, 'Shiprocket created the order but did not return an AWB.');
             await order.save();
-            throw shiprocketError(502, 'Shiprocket created the order but did not return an AWB. Use Continue shipment to retry AWB assignment.');
+            throw shiprocketError(502, `${order.shipment.lastSyncError} Check the Shiprocket wallet and courier assignment settings, then retry.`);
         }
         order.shipment.awb = String(awb);
         order.shipment.courierName = String(extractCourier(awbResponse) || selected.name).slice(0, 120);
