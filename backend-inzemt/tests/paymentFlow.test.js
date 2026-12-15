@@ -99,6 +99,20 @@ test('network problems are reported as a retryable gateway error', () => {
     assert.match(result.message, /try again/i);
 });
 
+test('Razorpay SDK response objects retain their rejection reason for cancellation diagnostics', () => {
+    const result = describeGatewayError({ statusCode: 400, error: { description: 'Payment is not captured' } });
+    assert.equal(result.status, 502);
+    assert.match(result.log, /Payment is not captured/);
+});
+
+test('missing Razorpay payment IDs explain account and mode mismatch without retry advice', () => {
+    const result = describeGatewayError({ statusCode: 400, error: { description: 'The id provided does not exist' } });
+    assert.equal(result.status, 409);
+    assert.match(result.message, /configured account/i);
+    assert.match(result.message, /Test\/Live mode/i);
+    assert.match(result.log, /same account and Test\/Live mode/i);
+});
+
 test('a failed order can still be settled when the customer retries and pays', async () => {
     const failedOrder = { paymentStatus: 'failed', orderStatus: 'cancelled' };
     const settled = await finalizePaidOrderOnce(failedOrder, { paymentId: 'pay_9' }, async () => {});

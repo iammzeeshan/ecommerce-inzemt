@@ -9,7 +9,7 @@
   "scripts": {
     "build": "npm --prefix ../frontend-inzemt run build",
     "start": "node index.js",
-    "dev": "nodemon index.js",
+    "dev": "nodemon --watch . --watch .env index.js",
     "test": "node --test",
     "seed:products": "node scripts/seedProducts.js",
     "cloudinary:sync-images": "node scripts/syncCloudinaryProjectImages.js",

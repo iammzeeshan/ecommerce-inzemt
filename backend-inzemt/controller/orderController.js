@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const Order = require('../model/Order');
 const Product = require('../model/Product');
 const { getRazorpayClient } = require('../config/razorpay');
-const { extractRefundReference, paymentMatchesOrder } = require('../utils/paymentUtils');
+const { extractRefundReference, paymentMatchesOrder, describeGatewayError } = require('../utils/paymentUtils');
 const { sendOrderStatusEmail } = require('../utils/orderEmail');
 const { mergeTracking, orderStatusForShipment } = require('../utils/shipmentTracking');
 const { cancelShipment } = require('../utils/shiprocketClient');
@@ -111,6 +111,7 @@ async function updateOrderStatus(req, res) {
 
 async function cancelOrder(req, res) {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Order not found.' });
+    let cancellationStage = 'load order';
     try {
         const order = await Order.findById(req.params.id);
         if (!order) return res.status(404).json({ message: 'Order not found.' });
@@ -142,6 +143,7 @@ async function cancelOrder(req, res) {
         }
 
         if (!order.razorpayPaymentId) return res.status(409).json({ message: 'A payment reference is missing; contact support before cancelling this paid order.' });
+        cancellationStage = 'verify payment with Razorpay';
         const client = getRazorpayClient();
         const payment = await client.payments.fetch(order.razorpayPaymentId);
         if (!paymentMatchesOrder(payment, order.razorpayOrderId, order) || payment.status !== 'captured') {
@@ -164,12 +166,14 @@ async function cancelOrder(req, res) {
             }
         }
 
+        cancellationStage = 'save cancellation status';
         order.statusBeforeCancellation = order.statusBeforeCancellation || order.orderStatus;
         order.orderStatus = 'cancelled';
         order.refundStatus = 'pending';
         await order.save();
 
         try {
+            cancellationStage = 'request refund from Razorpay';
             const refund = await client.payments.refund(order.razorpayPaymentId, {
                 amount: order.amount,
                 receipt: `INZEMT-${order._id}`,
@@ -196,13 +200,25 @@ async function cancelOrder(req, res) {
         } catch (gatewayError) {
             // The refund request may have reached Razorpay before a network timeout.
             // Keep it pending and require a gateway lookup before another request.
-            console.error('Could not confirm Razorpay refund:', gatewayError.message);
+            const gateway = describeGatewayError(gatewayError);
+            console.error(`Could not confirm Razorpay refund for order ${order._id}:`, gateway.log);
             await notifyOrder(order, 'cancelled');
             return res.status(202).json({ order: safeOrder(order), message: 'Cancellation was recorded; refund confirmation is pending.' });
         }
     } catch (error) {
-        if (error.status) return res.status(error.status).json({ message: error.message });
-        console.error('Could not cancel order:', error.message);
+        if (error?.status) return res.status(error.status).json({ message: error.message });
+        if (error?.statusCode) {
+            const gateway = describeGatewayError(error);
+            const description = error?.error?.description || error?.description || 'Razorpay did not provide a reason.';
+            const paymentNotFound = Number(error.statusCode) === 400 && /id provided does not exist/i.test(description);
+            const message = Number(error.statusCode) === 401 || paymentNotFound
+                ? gateway.message
+                : `Razorpay rejected payment verification (${error.statusCode}): ${description}`;
+            console.error(`Could not cancel order at ${cancellationStage}:`, gateway.log);
+            return res.status(gateway.status).json({ message });
+        }
+        const message = error?.message || error?.error?.description || error?.description || 'Unknown cancellation error';
+        console.error(`Could not cancel order at ${cancellationStage}:`, message, { code: error?.code, statusCode: error?.statusCode });
         return res.status(502).json({ message: 'Order cancellation could not be confirmed. Check the order before retrying.' });
     }
 }
@@ -292,6 +308,21 @@ async function getAnalytics(req, res) {
                     totalOrders: { $sum: 1 },
                     paidOrders: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, 1, 0] } },
                     cancelledOrders: { $sum: { $cond: [{ $eq: ['$orderStatus', 'cancelled'] }, 1, 0] } },
+                    cancelledUnrefundedOrders: { $sum: { $cond: [{ $and: [
+                        { $eq: ['$orderStatus', 'cancelled'] },
+                        { $ne: ['$refundStatus', 'processed'] }
+                    ] }, 1, 0] } },
+                    refundedOrders: { $sum: { $cond: [{ $eq: ['$refundStatus', 'processed'] }, 1, 0] } },
+                    deliveredOrders: { $sum: { $cond: [{ $and: [
+                        { $eq: ['$paymentStatus', 'paid'] },
+                        { $in: ['$orderStatus', ['delivered', 'fulfilled']] },
+                        { $ne: ['$refundStatus', 'processed'] }
+                    ] }, 1, 0] } },
+                    paidInProgressOrders: { $sum: { $cond: [{ $and: [
+                        { $eq: ['$paymentStatus', 'paid'] },
+                        { $in: ['$orderStatus', ['pending', 'confirmed', 'processing', 'packed', 'shipping', 'shipped', 'out_for_delivery']] },
+                        { $ne: ['$refundStatus', 'processed'] }
+                    ] }, 1, 0] } },
                     pendingOrders: { $sum: { $cond: [{ $in: ['$paymentStatus', ['created', 'processing']] }, 1, 0] } },
                     capturedAmountPaise: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, '$amount', 0] } },
                     refundedAmountPaise: { $sum: { $cond: [{ $eq: ['$refundStatus', 'processed'] }, '$refundedAmount', 0] } }
@@ -316,6 +347,10 @@ async function getAnalytics(req, res) {
                 totalOrders: summary.totalOrders || 0,
                 paidOrders: summary.paidOrders || 0,
                 cancelledOrders: summary.cancelledOrders || 0,
+                cancelledUnrefundedOrders: summary.cancelledUnrefundedOrders || 0,
+                refundedOrders: summary.refundedOrders || 0,
+                deliveredOrders: summary.deliveredOrders || 0,
+                paidInProgressOrders: summary.paidInProgressOrders || 0,
                 pendingOrders: summary.pendingOrders || 0,
                 capturedAmountPaise: summary.capturedAmountPaise || 0,
                 refundedAmountPaise: summary.refundedAmountPaise || 0,

@@ -203,6 +203,13 @@ function describeGatewayError(error) {
             log: `Razorpay rejected the API keys: ${description}. Check RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are a matching pair (both test or both live).`
         };
     }
+    if (statusCode === 400 && /id provided does not exist/i.test(description)) {
+        return {
+            status: 409,
+            message: 'Razorpay could not find this payment in the configured account. Confirm the backend uses the API key pair and Test/Live mode that created the payment.',
+            log: `Razorpay could not find the payment under the configured account (${statusCode}): ${description}. Check that the API key ID and secret belong to the same account and Test/Live mode used for this order.`
+        };
+    }
     if (statusCode >= 400 && statusCode < 500) {
         return {
             status: 502,

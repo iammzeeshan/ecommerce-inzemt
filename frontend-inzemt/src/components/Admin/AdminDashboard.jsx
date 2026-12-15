@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { invalidateProductsCache } from "../../data/useProducts";
+import AdminAnalyticsCharts from "./AdminAnalyticsCharts";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const ORDER_STATUSES = ["pending", "shipped", "delivered", "cancelled"];
@@ -19,11 +20,31 @@ const LEGACY_ORDER_STATUS_MAP = {
     fulfilled: "delivered",
 };
 const EMPTY_PRODUCT = { name: "", description: "", price: "", category: "", stock: "0", imageUrl: "", hsnCode: "3401", gstRate: "5" };
+const ADMIN_SECTIONS = [
+    { id: "analytics", title: "Sales & analytics", description: "Sales, refunds, order status, and trends." },
+    { id: "products", title: "Products & inventory", description: "Product listings, pricing, and stock." },
+    { id: "orders", title: "Orders & fulfillment", description: "Customer orders, shipping, and refunds." },
+];
 const formatINR = (paise) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format((Number(paise) || 0) / 100);
 const formatStatus = (status = "") => status.replaceAll("_", " ");
 const referenceLabel = (type) => ({ rrn: "RRN / UTR", utr: "UTR", arn: "ARN", bank_transaction_id: "Bank transaction ID", upi_transaction_id: "UPI transaction ID" })[type] || "Payment reference";
 const todayIndia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const dateOffsetIndia = (days) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(Date.now() - days * 86400000);
+const dateInIndia = (value) => {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(date);
+};
+const formatOrderDateHeading = (date) => new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric",
+}).format(new Date(`${date}T00:00:00.000Z`));
+const ORDER_DATE_PRESETS = [
+    { id: "today", label: "Today" },
+    { id: "7days", label: "Last 7 days" },
+    { id: "30days", label: "Last 30 days" },
+    { id: "all", label: "All dates" },
+    { id: "custom", label: "Custom range" },
+];
 
 async function request(path, token, options = {}) {
     const form = options.body instanceof FormData;
@@ -47,6 +68,9 @@ function StatCard({ label, value, detail, tone = "dark" }) {
 
 export default function AdminDashboard() {
     const { session } = useAuth();
+    const [searchParams] = useSearchParams();
+    const requestedSection = searchParams.get("section");
+    const activeSection = ADMIN_SECTIONS.some(({ id }) => id === requestedSection) ? requestedSection : "analytics";
     const [products, setProducts] = useState([]);
     const [orders, setOrders] = useState([]);
     const [analytics, setAnalytics] = useState(null);
@@ -57,6 +81,10 @@ export default function AdminDashboard() {
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [search, setSearch] = useState("");
+    const [orderDatePreset, setOrderDatePreset] = useState("all");
+    const [customOrderFrom, setCustomOrderFrom] = useState("");
+    const [customOrderTo, setCustomOrderTo] = useState("");
+    const [orderStatusFilter, setOrderStatusFilter] = useState("all");
     const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
     const [editingId, setEditingId] = useState("");
     const [imageFile, setImageFile] = useState(null);
@@ -94,10 +122,15 @@ export default function AdminDashboard() {
             if (!active || inFlight || document.visibilityState !== "visible") return;
             inFlight = true;
             try {
-                const orderData = await request("/api/orders", session.token);
-                if (active) setOrders(Array.isArray(orderData.orders) ? orderData.orders : []);
-            } catch {
-                // Keep the last server-confirmed order snapshot on brief network failures.
+                const [ordersResult, analyticsResult] = await Promise.allSettled([
+                    request("/api/orders", session.token),
+                    request("/api/orders/admin/analytics?from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to), session.token),
+                ]);
+                if (!active) return;
+                if (ordersResult.status === "fulfilled") {
+                    setOrders(Array.isArray(ordersResult.value.orders) ? ordersResult.value.orders : []);
+                }
+                if (analyticsResult.status === "fulfilled") setAnalytics(analyticsResult.value);
             } finally {
                 inFlight = false;
             }
@@ -106,16 +139,38 @@ export default function AdminDashboard() {
             active = false;
             window.clearInterval(timer);
         };
-    }, [session?.token, session?.user?.role]);
+    }, [session?.token, session?.user?.role, from, to]);
 
+    const orderDateStart = orderDatePreset === "today" ? todayIndia()
+        : orderDatePreset === "7days" ? dateOffsetIndia(6)
+            : orderDatePreset === "30days" ? dateOffsetIndia(29)
+                : orderDatePreset === "custom" ? customOrderFrom : "";
+    const orderDateEnd = orderDatePreset === "custom" ? customOrderTo : orderDatePreset === "all" ? "" : todayIndia();
     const visibleOrders = useMemo(() => {
         const term = search.trim().toLowerCase();
-        if (!term) return orders;
-        return orders.filter((order) => [
-            order._id, order.invoiceNumber, order.user?.name, order.user?.email, order.shippingAddress?.name,
-            order.shippingAddress?.phone, order.orderStatus, order.paymentStatus,
-        ].some((value) => String(value || "").toLowerCase().includes(term)));
-    }, [orders, search]);
+        return orders.filter((order) => {
+            const orderDate = dateInIndia(order.createdAt);
+            const status = LEGACY_ORDER_STATUS_MAP[order.orderStatus] || order.orderStatus || "pending";
+            if (orderDateStart && (!orderDate || orderDate < orderDateStart)) return false;
+            if (orderDateEnd && (!orderDate || orderDate > orderDateEnd)) return false;
+            if (orderStatusFilter !== "all" && status !== orderStatusFilter) return false;
+            if (!term) return true;
+            return [
+                order._id, order.invoiceNumber, order.user?.name, order.user?.email, order.shippingAddress?.name,
+                order.shippingAddress?.phone, order.orderStatus, order.paymentStatus,
+            ].some((value) => String(value || "").toLowerCase().includes(term));
+        });
+    }, [orders, search, orderDateStart, orderDateEnd, orderStatusFilter]);
+    const groupedVisibleOrders = useMemo(() => {
+        const sorted = [...visibleOrders].sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0));
+        const groups = new Map();
+        sorted.forEach((order) => {
+            const date = dateInIndia(order.createdAt) || "unknown";
+            if (!groups.has(date)) groups.set(date, []);
+            groups.get(date).push(order);
+        });
+        return Array.from(groups, ([date, dayOrders]) => ({ date, orders: dayOrders }));
+    }, [visibleOrders]);
 
     if (!session) return <Navigate to="/profile" replace state={{ authMode: "login", returnTo: "/admin" }} />;
     if (session.user.role !== "admin") return <Navigate to="/profile" replace />;
@@ -468,10 +523,20 @@ export default function AdminDashboard() {
                     <Link to="/shop" className="rounded-lg border border-[#d8d1c8] bg-white px-4 py-2.5 text-sm font-semibold hover:border-[#FB9F36]">View storefront</Link>
                 </header>
 
+                <nav aria-label="Admin sections" className="mb-6 grid gap-3 sm:grid-cols-3">
+                    {ADMIN_SECTIONS.map((item) => {
+                        const selected = activeSection === item.id;
+                        return <Link key={item.id} to={`/admin?section=${item.id}`} aria-current={selected ? "page" : undefined} className={`rounded-xl border p-4 transition-colors ${selected ? "border-[#f6d4ab] bg-[#fff8ef] shadow-sm" : "border-[#eee8de] bg-white hover:border-[#f6d4ab]"}`}>
+                            <span className="block text-sm font-semibold">{item.title}</span>
+                            <span className="mt-1 block text-xs leading-5 text-[#817a72]">{item.description}</span>
+                        </Link>;
+                    })}
+                </nav>
+
                 {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
                 {notice && <p role="status" className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
 
-                <section aria-labelledby="analytics-title" className="mb-10">
+                {activeSection === "analytics" && <section aria-labelledby="analytics-title" className="mb-10">
                     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                         <div><h2 id="analytics-title" className="text-xl font-semibold">Sales & order analytics</h2><p className="mt-1 text-xs text-[#817a72]">Revenue is captured payments minus completed refunds.</p></div>
                         <div className="flex flex-wrap items-center gap-2 text-xs"><label>From <input type="date" value={from} max={to} onChange={(event) => updateAnalyticsDate(setFrom, event.target.value)} className="ml-1 rounded border border-[#d8d1c8] bg-white px-2 py-2" /></label><label>To <input type="date" value={to} min={from} max={todayIndia()} onChange={(event) => updateAnalyticsDate(setTo, event.target.value)} className="ml-1 rounded border border-[#d8d1c8] bg-white px-2 py-2" /></label></div>
@@ -480,7 +545,7 @@ export default function AdminDashboard() {
                         <>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
                                 <StatCard label="Orders" value={summary.totalOrders || 0} />
-                                <StatCard label="Paid orders" value={summary.paidOrders || 0} tone="orange" />
+                                <StatCard label="Paid orders" value={summary.paidOrders || 0} detail={(summary.totalOrders ? ((Number(summary.paidOrders) || 0) / summary.totalOrders * 100).toFixed(1) : "0.0") + "% of orders"} tone="orange" />
                                 <StatCard label="Cancelled" value={summary.cancelledOrders || 0} tone="red" />
                                 <StatCard label="Awaiting payment" value={summary.pendingOrders || 0} />
                                 <StatCard label="Captured" value={formatINR(summary.capturedAmountPaise)} detail="Payments received" />
@@ -488,6 +553,7 @@ export default function AdminDashboard() {
                                 <StatCard label="Net revenue" value={formatINR(summary.netRevenuePaise)} detail="After processed refunds" tone="orange" />
                                 <StatCard label="Refunded" value={formatINR(summary.refundedAmountPaise)} detail="Completed refunds" tone="red" />
                             </div>
+                            <AdminAnalyticsCharts analytics={analytics} />
                             <div className="mt-4 rounded-xl border border-[#eee8de] bg-white p-4 shadow-sm">
                                 <h3 className="font-semibold">Daily orders and revenue</h3>
                                 {!analytics?.daily?.length ? <p className="mt-3 text-sm text-[#817a72]">No orders in this date range.</p> : (
@@ -496,9 +562,9 @@ export default function AdminDashboard() {
                             </div>
                         </>
                     )}
-                </section>
+                </section>}
 
-                <section aria-labelledby="products-title" className="mb-10">
+                {activeSection === "products" && <section aria-labelledby="products-title" className="mb-10">
                     <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 id="products-title" className="text-xl font-semibold">Products & inventory</h2><p className="mt-1 text-xs text-[#817a72]">Prices are entered in rupees; checkout totals are calculated from saved products.</p></div><span className="rounded-full bg-white px-3 py-1.5 text-xs text-[#6b665f]">{products.length} products</span></div>
                     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
                         <div className="overflow-hidden rounded-xl border border-[#eee8de] bg-white shadow-sm">
@@ -517,24 +583,41 @@ export default function AdminDashboard() {
                             <div className="flex gap-2 pt-1"><button type="submit" disabled={saving} className="min-h-10 flex-1 rounded bg-[#292929] px-4 text-sm font-semibold text-white hover:bg-[#e98b22] disabled:opacity-60">{saving ? "Saving…" : editingId ? "Save changes" : "Create product"}</button>{editingId && <button type="button" onClick={resetProductForm} className="rounded border border-[#d8d1c8] px-3 text-sm">Cancel</button>}</div>
                         </form>
                     </div>
-                </section>
+                </section>}
 
-                <section aria-labelledby="orders-title" className="mb-10">
-                    <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 id="orders-title" className="text-xl font-semibold">Orders & fulfilment</h2><p className="mt-1 text-xs text-[#817a72]">Showing the latest {orders.length} orders. Paid cancellations request a full Razorpay refund.</p></div><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, customer, status…" className="w-full max-w-sm rounded-lg border border-[#d8d1c8] bg-white px-3 py-2.5 text-sm" /></div>
-                    {loading ? <p className="rounded-xl bg-white p-5 text-sm text-[#817a72]">Loading orders…</p> : visibleOrders.length === 0 ? <p className="rounded-xl border border-[#eee8de] bg-white p-5 text-sm text-[#817a72]">No orders match this search.</p> : <div className="space-y-3">{visibleOrders.map((order) => {
+                {activeSection === "orders" && <section aria-labelledby="orders-title" className="mb-10">
+                    <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 id="orders-title" className="text-xl font-semibold">Orders & fulfilment</h2><p className="mt-1 text-xs text-[#817a72]">Filter the latest {orders.length} loaded orders by placed date and status. Paid cancellations request a full Razorpay refund.</p></div><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, customer, status…" className="w-full max-w-sm rounded-lg border border-[#d8d1c8] bg-white px-3 py-2.5 text-sm" /></div>
+                    <div className="mb-4 rounded-xl border border-[#eee8de] bg-white p-4 shadow-sm">
+                        <div role="group" aria-label="Filter orders by date" className="flex flex-wrap items-center gap-2">
+                            <span className="mr-1 text-xs font-semibold">Order date</span>
+                            {ORDER_DATE_PRESETS.map(({ id, label }) => <button key={id} type="button" aria-pressed={orderDatePreset === id} onClick={() => setOrderDatePreset(id)} className={`rounded-full border px-3 py-2 text-xs font-medium transition-colors ${orderDatePreset === id ? "border-[#e9a24c] bg-[#fff5e8] text-[#774510]" : "border-[#e5dfd6] text-[#625c54] hover:border-[#e9a24c]"}`}>{label}</button>)}
+                        </div>
+                        {orderDatePreset === "custom" && <div className="mt-3 flex flex-wrap gap-3">
+                            <label className="text-xs font-medium">From <input type="date" value={customOrderFrom} max={customOrderTo || todayIndia()} onChange={(event) => setCustomOrderFrom(event.target.value)} className="ml-1 rounded border border-[#d8d1c8] bg-white px-2 py-2" /></label>
+                            <label className="text-xs font-medium">To <input type="date" value={customOrderTo} min={customOrderFrom || undefined} max={todayIndia()} onChange={(event) => setCustomOrderTo(event.target.value)} className="ml-1 rounded border border-[#d8d1c8] bg-white px-2 py-2" /></label>
+                        </div>}
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                            <label className="text-xs font-medium">Order status <select value={orderStatusFilter} onChange={(event) => setOrderStatusFilter(event.target.value)} className="ml-1 rounded border border-[#d8d1c8] bg-white px-3 py-2"><option value="all">All statuses</option>{ORDER_STATUSES.map((status) => <option key={status} value={status}>{formatStatus(status)}</option>)}</select></label>
+                            <p className="text-xs text-[#817a72]" aria-live="polite">Showing {visibleOrders.length} of {orders.length} loaded orders</p>
+                        </div>
+                    </div>
+                    {loading ? <p className="rounded-xl bg-white p-5 text-sm text-[#817a72]">Loading orders…</p> : visibleOrders.length === 0 ? <p className="rounded-xl border border-[#eee8de] bg-white p-5 text-sm text-[#817a72]">No orders match this search.</p> : <div className="space-y-6">{groupedVisibleOrders.map(({ date, orders: dayOrders }) => <section key={date} aria-label={date === "unknown" ? "Orders with no date" : `Orders from ${formatOrderDateHeading(date)}`}>
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[#e8e1d7] pb-2"><h3 className="text-sm font-semibold">{date === "unknown" ? "Date unavailable" : formatOrderDateHeading(date)}</h3><span className="text-xs text-[#817a72]">{dayOrders.length} {dayOrders.length === 1 ? "order" : "orders"}</span></div>
+                        <div className="space-y-3">{dayOrders.map((order) => {
                         const customerName = order.user?.name || order.shippingAddress?.name || "Customer";
                         const testOrder = order.paymentProvider === "test";
                         const retryRefund = order.paymentStatus === "paid" && order.orderStatus === "cancelled" && order.refundStatus === "failed";
                         const dispatched = ["shipped", "out_for_delivery", "delivered", "fulfilled"].includes(order.orderStatus);
                         const canCancel = !testOrder && !dispatched && (retryRefund || (order.orderStatus !== "cancelled" && order.refundStatus !== "pending" && order.refundStatus !== "processed"));
                         const canFulfill = order.paymentStatus === "paid" && !testOrder;
-                        const selectedFulfillmentStatus = LEGACY_ORDER_STATUS_MAP[order.orderStatus] || order.orderStatus;
+                        const selectedFulfillmentStatus = LEGACY_ORDER_STATUS_MAP[order.orderStatus] || order.orderStatus || "pending";
+                        const statusTone = selectedFulfillmentStatus === "delivered" ? "bg-green-100 text-green-800" : selectedFulfillmentStatus === "cancelled" ? "bg-red-100 text-red-800" : selectedFulfillmentStatus === "shipped" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-900";
                         const terminalOrder = testOrder || ["delivered", "fulfilled", "cancelled"].includes(order.orderStatus);
                         const shipmentDraft = serviceabilityDrafts[order._id];
                         const testShipmentIndex = TEST_SHIPMENT_STEPS.findIndex(([status]) => status === order.shipment?.status);
                         const nextTestShipmentStep = TEST_SHIPMENT_STEPS[testShipmentIndex + 1];
                         return <article key={order._id} className="rounded-xl border border-[#eee8de] bg-white p-4 shadow-sm">
-                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eee8de] pb-3"><div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#817a72]">Order #{String(order._id).slice(-8)}{testOrder && <span className="ml-2 rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase text-amber-900">Local test</span>}</p><p className="mt-1 text-sm font-semibold">{customerName}</p><p className="text-xs text-[#817a72]">{order.user?.email || order.shippingAddress?.email || ""} {order.createdAt ? `· ${new Date(order.createdAt).toLocaleString("en-IN")}` : ""}</p></div><div className="text-right"><strong className="text-base">{formatINR(order.amount)}</strong><p className="mt-1 text-xs capitalize text-[#817a72]">Payment: {order.paymentStatus === "failed" ? "failed" : `${formatStatus(order.paymentStatus)}${testOrder ? " (test)" : ""}`}{order.refundStatus && order.refundStatus !== "none" ? ` · refund ${formatStatus(order.refundStatus)}` : ""}</p></div></div>
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eee8de] pb-3"><div><p className="text-[10px] font-semibold uppercase tracking-wide text-[#817a72]">Order #{String(order._id).slice(-8)}<span className={`ml-2 rounded-full px-2 py-1 text-[9px] font-semibold capitalize ${statusTone}`}>{formatStatus(selectedFulfillmentStatus)}</span>{testOrder && <span className="ml-2 rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase text-amber-900">Local test</span>}</p><p className="mt-1 text-sm font-semibold">{customerName}</p><p className="text-xs text-[#817a72]">{order.user?.email || order.shippingAddress?.email || ""} {order.createdAt ? `· ${new Date(order.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` : ""}</p></div><div className="text-right"><strong className="text-base">{formatINR(order.amount)}</strong><p className="mt-1 text-xs capitalize text-[#817a72]">Payment: {order.paymentStatus === "failed" ? "failed" : `${formatStatus(order.paymentStatus)}${testOrder ? " (test)" : ""}`}{order.refundStatus && order.refundStatus !== "none" ? ` · refund ${formatStatus(order.refundStatus)}` : ""}</p></div></div>
                             {testOrder && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Test order: no real payment, stock change, customer email, invoice, or courier booking was made.</p>}
                             {order.razorpayPaymentId && <p className="mt-2 break-all text-xs text-[#6b665f]">Payment ID: <strong className="font-medium text-[#34312d]">{order.razorpayPaymentId}</strong></p>}{order.paymentMethod && <p className="mt-1 text-xs text-[#6b665f]">Method: <strong className="capitalize text-[#34312d]">{formatStatus(order.paymentMethod)}</strong></p>}{order.paymentReference && <p className="mt-1 break-all text-xs text-[#6b665f]">{referenceLabel(order.paymentReferenceType)}: <strong className="font-medium text-[#34312d]">{order.paymentReference}</strong></p>}{order.refundReference && <p className="mt-1 break-all text-xs text-[#6b665f]">Refund {referenceLabel(order.refundReferenceType)}: <strong className="font-medium text-[#34312d]">{order.refundReference}</strong></p>}<div className="grid gap-4 py-3 text-xs md:grid-cols-[1fr_1fr_auto]"><div><p className="font-semibold">Items</p><ul className="mt-1 space-y-1 text-[#6b665f]">{(order.items || []).map((item, index) => <li key={`${item.product}-${index}`}>{item.name} × {item.quantity} — {formatINR(Math.round(Number(item.price) * Number(item.quantity) * 100))}</li>)}</ul></div><div><p className="font-semibold">Delivery address</p><p className="mt-1 leading-5 text-[#6b665f]">{[order.shippingAddress?.phone, order.shippingAddress?.address, order.shippingAddress?.landmark, order.shippingAddress?.city, order.shippingAddress?.state, order.shippingAddress?.postalCode].filter(Boolean).join(", ")}</p></div><div className="flex flex-col items-stretch gap-2 md:items-end"><label className="text-[10px] font-medium text-[#817a72]">Fulfilment status<select value={selectedFulfillmentStatus} onChange={(event) => event.target.value === "cancelled" ? cancelOrder(order) : changeOrderStatus(order, event.target.value)} disabled={terminalOrder} className="mt-1 block w-full rounded border border-[#d8d1c8] bg-white px-2 py-2 text-xs text-[#292929] disabled:opacity-60">{ORDER_STATUSES.map((status) => <option key={status} value={status} disabled={(["shipped", "delivered"].includes(status)) || (status === "cancelled" && order.paymentStatus === "paid")}>{formatStatus(status)}</option>)}</select></label>{order.orderStatus !== "cancelled" && <p className="max-w-48 text-[10px] leading-4 text-[#817a72]">Dispatch and delivery change only from verified courier tracking.</p>}{canCancel && <button type="button" onClick={() => cancelOrder(order)} className="rounded border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">{retryRefund ? "Retry refund" : order.paymentStatus === "paid" ? "Cancel & refund" : "Cancel order"}</button>}{order.refundStatus === "pending" && <button type="button" onClick={() => reconcileRefund(order)} className="rounded border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Check refund</button>}{order.refundStatus === "processed" && !order.inventoryRestocked && <button type="button" onClick={() => reconcileRefund(order)} className="rounded border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Sync inventory</button>}</div></div>
                             {order.shipment && <div className="grid gap-2 rounded-lg bg-[#faf8f4] p-3 text-xs sm:grid-cols-2 lg:grid-cols-4"><p>{testOrder ? "Shipment mode" : "Shiprocket sync"}: <strong className="capitalize">{testOrder ? "local simulation" : formatStatus(order.shipment.syncStatus || "idle")}</strong></p><p>Courier: <strong>{order.shipment.courierName || "Not assigned"}</strong></p><p className="break-all">{testOrder ? "Tracking ID" : "AWB"}: <strong>{order.shipment.awb || "Not assigned"}</strong></p><p>Shipment: <strong>{formatStatus(order.shipment.status || "not shipped yet")}</strong></p>{!testOrder && <p>Pickup scheduling: <strong>{formatStatus(order.shipment.pickupScheduleStatus || (order.shipment.pickupScheduledAt ? "scheduled" : "idle"))}</strong></p>}{order.shipment.shipmentId && <p>Shipment ID: <strong>{order.shipment.shipmentId}</strong></p>}{order.shipment.shiprocketOrderId && <p>Shiprocket order: <strong>{order.shipment.shiprocketOrderId}</strong></p>}<p>Last updated: <strong>{order.shipment.lastSyncedAt ? new Date(order.shipment.lastSyncedAt).toLocaleString("en-IN") : "Not yet"}</strong></p>{order.shipment.lastSyncError && <p className="text-red-700 sm:col-span-2 lg:col-span-4">Sync error: {order.shipment.lastSyncError}</p>}{order.shipment.pickupScheduleError && <p className="text-red-700 sm:col-span-2 lg:col-span-4">Pickup error: {order.shipment.pickupScheduleError}</p>}{order.shipment.trackingHistory?.length > 0 && <ol className="space-y-1 sm:col-span-2 lg:col-span-4" aria-label="Shipment tracking history">{[...order.shipment.trackingHistory].reverse().slice(0, 8).map((event, index) => <li key={event.eventKey || `${event.status}-${index}`} className="flex flex-wrap gap-x-2 text-[#514a40]"><time dateTime={event.eventAt || event.observedAt} className="text-[#817a72]">{new Date(event.eventAt || event.observedAt).toLocaleString("en-IN")}</time><strong className="capitalize">{formatStatus(event.status)}</strong>{event.location && <span>· {event.location}</span>}{event.description && <span>· {event.description}</span>}</li>)}</ol>}</div>}
@@ -560,9 +643,9 @@ export default function AdminDashboard() {
                                 </> : <p className="text-[11px] text-[#817a72]">{testOrder ? "Failed test payments cannot be fulfilled." : "Invoice and packing slip unlock after Razorpay verifies payment."}</p>}
                             </div>
                         </article>;
-                    })}</div>}
-                    <p className="mt-3 text-[11px] text-[#817a72]">The list is capped at the latest 200 orders. Analytics cover the full selected date range.</p>
-                </section>
+                    })}</div></section>)}</div>}
+                    <p className="mt-3 text-[11px] text-[#817a72]">The list is capped at the latest 200 orders returned by the existing backend. Analytics cover the full selected date range.</p>
+                </section>}
             </div>
         </main>
     );
