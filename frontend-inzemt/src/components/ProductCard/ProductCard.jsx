@@ -1,5 +1,7 @@
 
-const ProductCard = ({ product, cartQuantity = 0, onAddToCart, isWishlisted = false, onToggleWishlist }) => {
+import { Link } from 'react-router-dom';
+
+const ProductCard = ({ product, fromServer = true, cartQuantity = 0, onAddToCart, isWishlisted = false, onToggleWishlist }) => {
     const { title, description, image, price } = product;
     const stock = Number(product.stock);
     const hasKnownStock = Number.isFinite(stock);
@@ -15,8 +17,12 @@ const ProductCard = ({ product, cartQuantity = 0, onAddToCart, isWishlisted = fa
                 <p className="mb-2 text-xs font-semibold tracking-[0.15em] text-gray-500">
                     {product.category}
                 </p>
-                <h2 className="text-xl font-bold text-black">{title}</h2>
+                <h2 className="text-xl font-bold text-black"><Link className="hover:underline focus-visible:underline" to={'/shop/' + product.id}>{title}</Link></h2>
                 <p className="mt-2 text-sm leading-6 text-gray-600">{description}</p>
+                {fromServer && <Link to={'/shop/' + product.id + '#reviews'} className="mt-2 inline-flex flex-wrap items-center gap-1 text-sm font-semibold text-[#a9510b] underline-offset-4 hover:underline" aria-label={'Read reviews for ' + title}>
+                    <span aria-hidden="true" className="tracking-tight">{[1, 2, 3, 4, 5].map((star) => <span key={star} className={star <= Math.round(product.rating || 0) ? '' : 'text-gray-300'}>★</span>)}</span>
+                    <span>{product.numReviews ? `${Number(product.rating).toFixed(1)} · ${product.numReviews} ${product.numReviews === 1 ? 'review' : 'reviews'}` : 'No reviews yet'}</span>
+                </Link>}
                 {(
                     <p className={outOfStock || stockLimitReached || stockUnavailable ? "mt-2 text-xs font-medium text-[#9b4b24]" : "mt-2 text-xs font-medium text-[#6b665f]"} role={stockLimitReached || stockUnavailable ? "status" : undefined}>
                         {stockUnavailable
@@ -28,8 +34,11 @@ const ProductCard = ({ product, cartQuantity = 0, onAddToCart, isWishlisted = fa
                                 : `Only ${stockLimit} in stock. You can add ${Math.max(0, stockLimit - quantityInCart)} more to your cart.`}
                     </p>
                 )}
+                <Link className="mt-3 inline-block text-sm font-semibold text-[#a9510b] underline underline-offset-4" to={'/shop/' + product.id}>View product details</Link>
             </div>
-            <img src={image} alt={title} className="absolute right-4 top-5 h-36 w-32 object-contain sm:right-6 sm:h-40 sm:w-36" />
+            <Link to={'/shop/' + product.id} aria-label={'View ' + title} className="absolute right-4 top-5 h-36 w-32 sm:right-6 sm:h-40 sm:w-36">
+                <img src={image} alt="" className="h-full w-full object-contain" />
+            </Link>
             <button
                 type="button"
                 onClick={() => onToggleWishlist?.(product)}

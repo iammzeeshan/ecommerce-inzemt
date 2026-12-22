@@ -108,7 +108,7 @@ export default function SearchOverlay({ open, onClose }) {
                     <div className="search-results">
                         {results.map((product) => (
                             <article className="search-result" key={product.id}>
-                                <Link className="search-result__link" to={"/shop#product-" + product.id} onClick={onClose}>
+                                <Link className="search-result__link" to={"/shop/" + product.id} onClick={onClose}>
                                     <span className="search-result__image"><img src={product.image} alt="" /></span>
                                     <span className="search-result__copy">
                                         <span className="search-result__category">{product.category || "BOTANICAL SOAP"}</span>

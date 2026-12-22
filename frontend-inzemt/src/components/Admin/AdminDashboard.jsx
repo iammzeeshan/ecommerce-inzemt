@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { invalidateProductsCache } from "../../data/useProducts";
 import AdminAnalyticsCharts from "./AdminAnalyticsCharts";
+import ReviewModeration from "./ReviewModeration";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const ORDER_STATUSES = ["pending", "shipped", "delivered", "cancelled"];
@@ -19,11 +20,12 @@ const LEGACY_ORDER_STATUS_MAP = {
     out_for_delivery: "shipped",
     fulfilled: "delivered",
 };
-const EMPTY_PRODUCT = { name: "", description: "", price: "", category: "", stock: "0", imageUrl: "", hsnCode: "3401", gstRate: "5" };
+const EMPTY_PRODUCT = { name: "", description: "", price: "", category: "", stock: "0", imageUrl: "", hsnCode: "3401", gstRate: "5", benefitsText: "", galleryImagesText: "" };
 const ADMIN_SECTIONS = [
     { id: "analytics", title: "Sales & analytics", description: "Sales, refunds, order status, and trends." },
     { id: "products", title: "Products & inventory", description: "Product listings, pricing, and stock." },
     { id: "orders", title: "Orders & fulfillment", description: "Customer orders, shipping, and refunds." },
+    { id: "reviews", title: "Customer reviews", description: "Review visibility and moderation." },
 ];
 const formatINR = (paise) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format((Number(paise) || 0) / 100);
 const formatStatus = (status = "") => status.replaceAll("_", " ");
@@ -192,6 +194,8 @@ export default function AdminDashboard() {
             name: product.name || "", description: product.description || "", price: String(product.price ?? ""),
             category: product.category || "", stock: String(product.stock ?? 0), imageUrl: product.imageUrl || "",
             hsnCode: product.hsnCode || "3401", gstRate: String(product.gstRate ?? 5),
+            benefitsText: (product.benefits || []).map(({ ingredient, effect }) => `${ingredient} | ${effect}`).join("\n"),
+            galleryImagesText: (product.galleryImages || []).join("\n"),
         });
         setImageFile(null);
         setNotice("");
@@ -217,9 +221,21 @@ export default function AdminDashboard() {
             setError("Product images must be 5 MB or smaller.");
             return;
         }
+        const benefits = productForm.benefitsText.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+            const separator = line.indexOf("|");
+            return separator < 0 ? null : { ingredient: line.slice(0, separator).trim(), effect: line.slice(separator + 1).trim() };
+        });
+        if (benefits.length > 12 || benefits.some((item) => !item?.ingredient || !item?.effect || item.ingredient.length > 100 || item.effect.length > 350)) {
+            setError("Enter up to 12 benefits, one per line, as Ingredient | What it does.");
+            return;
+        }
+        const galleryImages = productForm.galleryImagesText.split("\n").map((line) => line.trim()).filter(Boolean);
+        if (galleryImages.length > 6) { setError("Add up to 6 gallery image URLs."); return; }
         setSaving(true);
         const body = new FormData();
-        Object.entries(productForm).forEach(([key, value]) => body.append(key, value));
+        Object.entries(productForm).filter(([key]) => key !== "benefitsText" && key !== "galleryImagesText").forEach(([key, value]) => body.append(key, value));
+        body.append("benefits", JSON.stringify(benefits));
+        body.append("galleryImages", JSON.stringify(galleryImages));
         if (imageFile) body.append("image", imageFile);
         try {
             await request(editingId ? `/api/products/${editingId}` : "/api/products", session.token, {
@@ -523,7 +539,7 @@ export default function AdminDashboard() {
                     <Link to="/shop" className="rounded-lg border border-[#d8d1c8] bg-white px-4 py-2.5 text-sm font-semibold hover:border-[#FB9F36]">View storefront</Link>
                 </header>
 
-                <nav aria-label="Admin sections" className="mb-6 grid gap-3 sm:grid-cols-3">
+                <nav aria-label="Admin sections" className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {ADMIN_SECTIONS.map((item) => {
                         const selected = activeSection === item.id;
                         return <Link key={item.id} to={`/admin?section=${item.id}`} aria-current={selected ? "page" : undefined} className={`rounded-xl border p-4 transition-colors ${selected ? "border-[#f6d4ab] bg-[#fff8ef] shadow-sm" : "border-[#eee8de] bg-white hover:border-[#f6d4ab]"}`}>
@@ -535,6 +551,8 @@ export default function AdminDashboard() {
 
                 {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
                 {notice && <p role="status" className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+
+                {activeSection === "reviews" && <ReviewModeration token={session.token} />}
 
                 {activeSection === "analytics" && <section aria-labelledby="analytics-title" className="mb-10">
                     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -574,6 +592,8 @@ export default function AdminDashboard() {
                             <h3 className="font-semibold">{editingId ? "Edit product" : "Create product"}</h3>
                             <label className="block text-xs font-medium">Product name<input name="name" value={productForm.name} onChange={updateProductField} required maxLength={160} className="mt-1 w-full rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label>
                             <label className="block text-xs font-medium">Description<textarea name="description" value={productForm.description} onChange={updateProductField} required maxLength={2000} rows={3} className="mt-1 w-full resize-y rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label>
+                            <label className="block text-xs font-medium">Ingredients & benefits<textarea name="benefitsText" value={productForm.benefitsText} onChange={updateProductField} rows={4} maxLength={5600} placeholder="Ingredient | What it does" className="mt-1 w-full resize-y rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /><span className="mt-1 block font-normal text-[#817a72]">One verified ingredient and its effect per line, separated by |. Leave blank when details are unavailable.</span></label>
+                            <label className="block text-xs font-medium">Additional gallery images<textarea name="galleryImagesText" value={productForm.galleryImagesText} onChange={updateProductField} rows={3} maxLength={12300} placeholder="One Cloudinary image URL per line" className="mt-1 w-full resize-y rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /><span className="mt-1 block font-normal text-[#817a72]">Add up to 6 images from this account’s Cloudinary library.</span></label>
                             <div className="grid grid-cols-2 gap-3"><label className="block text-xs font-medium">Price (₹)<input type="number" name="price" value={productForm.price} onChange={updateProductField} required min="1" step="0.01" className="mt-1 w-full rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label><label className="block text-xs font-medium">Stock quantity<input type="number" name="stock" value={productForm.stock} onChange={updateProductField} required min="0" max="1000000" step="1" className="mt-1 w-full rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label></div>
                             <label className="block text-xs font-medium">Category<input name="category" value={productForm.category} onChange={updateProductField} required maxLength={120} className="mt-1 w-full rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label>
                             <div className="grid grid-cols-2 gap-3"><label className="block text-xs font-medium">HSN code<input name="hsnCode" value={productForm.hsnCode} onChange={updateProductField} required inputMode="numeric" pattern="[0-9]{4,8}" maxLength={8} className="mt-1 w-full rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label><label className="block text-xs font-medium">GST rate (%)<input type="number" name="gstRate" value={productForm.gstRate} onChange={updateProductField} required min="0" max="100" step="0.01" className="mt-1 w-full rounded border border-[#d8d1c8] px-3 py-2.5 text-sm" /></label></div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { products as fallbackProducts } from "./products";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -21,6 +21,8 @@ function toShopProduct(product) {
         category: product.category || "",
         price: Number(product.price),
         stock: Number(product.stock),
+        rating: Number(product.rating) || 0,
+        numReviews: Number(product.numReviews) || 0,
     };
 }
 
@@ -45,11 +47,17 @@ function loadCatalog() {
 // While loading, or if the API is unreachable / empty, the built-in catalogue is
 // shown so the page is never blank; `fromServer` tells you which one you have.
 export function useProducts() {
+    const [attempt, setAttempt] = useState(0);
     const [state, setState] = useState(() => ({
         products: cache || fallbackProducts,
         loading: !cache,
         fromServer: Boolean(cache),
     }));
+    const retry = useCallback(() => {
+        invalidateProductsCache();
+        setState((current) => ({ ...current, loading: true }));
+        setAttempt((value) => value + 1);
+    }, []);
 
     useEffect(() => {
         let active = true;
@@ -57,7 +65,7 @@ export function useProducts() {
             .then((list) => active && setState({ products: list, loading: false, fromServer: true }))
             .catch(() => active && setState({ products: fallbackProducts, loading: false, fromServer: false }));
         return () => { active = false; };
-    }, []);
+    }, [attempt]);
 
-    return state;
+    return { ...state, retry };
 }

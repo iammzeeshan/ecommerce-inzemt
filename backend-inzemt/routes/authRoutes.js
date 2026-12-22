@@ -7,6 +7,9 @@ const {
     verifyOtp,
     requestLoginOtp,
     resendOtp,
+    requestPasswordResetOtp,
+    verifyPasswordResetOtp,
+    resetPassword,
     completeRegistration,
     requestPhoneChangeOtp,
     verifyPhoneChangeOtp,
@@ -68,6 +71,9 @@ router.post("/register", registerUser);
 router.post("/request-login-otp", requestLoginOtp);
 router.post("/verify-otp", verifyOtp);
 router.post("/resend-otp", resendOtp);
+router.post("/forgot-password/request-otp", requestPasswordResetOtp);
+router.post("/forgot-password/verify-otp", verifyPasswordResetOtp);
+router.post("/forgot-password/reset", resetPassword);
 router.post("/complete-registration", registrationTokenRequired, completeRegistration);
 router.post("/profile/phone/change/request", protect, requestPhoneChangeOtp);
 router.post("/profile/phone/change/verify", protect, verifyPhoneChangeOtp);

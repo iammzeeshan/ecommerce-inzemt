@@ -13,10 +13,12 @@ const { normalizeIndianPhone } = require('../utils/phoneUtils');
 
 
 const OTP_TTL_MS = 10 * 60 * 1000;
+const PASSWORD_RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
 // Wait time before another code can be requested (default 60s, override in .env).
 const OTP_RESEND_COOLDOWN_MS = (Number(process.env.OTP_RESEND_COOLDOWN_SECONDS) || 60) * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_FIELDS = '+otpHash +otpExpiresAt +otpAttempts +otpLastSentAt';
+const PASSWORD_RESET_FIELDS = '+passwordResetOtpHash +passwordResetOtpExpiresAt +passwordResetOtpAttempts +passwordResetOtpLastSentAt +passwordResetTokenHash +passwordResetTokenExpiresAt';
 const PHONE_CHANGE_OTP_FIELDS = '+pendingPhoneChange +phoneChangeOtpHash +phoneChangeOtpExpiresAt +phoneChangeOtpAttempts +phoneChangeOtpLastSentAt';
 const CLEARED_PHONE_CHANGE_OTP_FIELDS = {
     pendingPhoneChange: null,
@@ -43,6 +45,13 @@ const clearOtp = (user) => {
     user.otpExpiresAt = null;
     user.otpAttempts = 0;
     user.otpLastSentAt = null;
+};
+
+const clearPasswordResetOtp = (user, clearCooldown = false) => {
+    user.passwordResetOtpHash = null;
+    user.passwordResetOtpExpiresAt = null;
+    user.passwordResetOtpAttempts = 0;
+    if (clearCooldown) user.passwordResetOtpLastSentAt = null;
 };
 
 const clearPhoneChangeOtp = (user) => {
@@ -425,6 +434,235 @@ const resendOtp = async (req, res) => {
         return res.status(502).json({
             code: 'OTP_SEND_FAILED',
             message: 'We could not send a verification code. Please try again shortly.'
+        });
+    }
+};
+
+const requestPasswordResetOtp = async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    if (!email || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({
+            code: 'EMAIL_INVALID',
+            message: 'Enter a valid email address.'
+        });
+    }
+
+    try {
+        const user = await User.findOne({ email }).select(PASSWORD_RESET_FIELDS);
+        if (!user) {
+            return res.status(404).json({
+                code: 'ACCOUNT_NOT_FOUND',
+                message: 'No account exists for this email. Please create an account first.'
+            });
+        }
+
+        if (user.passwordResetOtpLastSentAt) {
+            const elapsed = Date.now() - user.passwordResetOtpLastSentAt.getTime();
+            if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+                return res.status(429).json({
+                    code: 'OTP_RESEND_TOO_SOON',
+                    retryAfterSeconds: Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000),
+                    message: 'Please wait before requesting another password reset code.'
+                });
+            }
+        }
+
+        const otp = createOtp();
+        const now = new Date();
+        user.passwordResetOtpHash = await hashOtp(otp);
+        user.passwordResetOtpExpiresAt = new Date(now.getTime() + OTP_TTL_MS);
+        user.passwordResetOtpAttempts = 0;
+        user.passwordResetOtpLastSentAt = now;
+        user.passwordResetTokenHash = null;
+        user.passwordResetTokenExpiresAt = null;
+        await user.save();
+
+        try {
+            const text = 'Your INZEMT password reset code is: ' + otp + '\n\nThis code is valid for 10 minutes and can only be used once. If you did not request a password reset, ignore this email and do not share the code.';
+            const html = getOTPTemplate(user.name || 'there', otp, {
+                purpose: 'registered account email',
+                action: 'reset your password',
+                eyebrow: 'PASSWORD RESET',
+                heading: 'RESET YOUR PASSWORD.',
+                validMinutes: OTP_TTL_MS / 60000
+            });
+            await sendEmail(user.email, 'INZEMT | Password Reset', text, html);
+        } catch (error) {
+            clearPasswordResetOtp(user, true);
+            user.passwordResetTokenHash = null;
+            user.passwordResetTokenExpiresAt = null;
+            await user.save();
+            console.error('Password reset email request failed:', error.code || error.name);
+            return res.status(502).json({
+                code: 'PASSWORD_RESET_EMAIL_FAILED',
+                message: 'We could not send a password reset code. Please try again shortly.'
+            });
+        }
+
+        return res.status(200).json({
+            code: 'PASSWORD_RESET_OTP_SENT',
+            expiresInSeconds: OTP_TTL_MS / 1000,
+            retryAfterSeconds: OTP_RESEND_COOLDOWN_MS / 1000,
+            message: 'A password reset code was sent to your registered email address.'
+        });
+    } catch (error) {
+        console.error('Password reset OTP request failed:', error.code || error.name);
+        return res.status(500).json({
+            code: 'PASSWORD_RESET_REQUEST_FAILED',
+            message: 'We could not request a password reset code. Please try again.'
+        });
+    }
+};
+
+const verifyPasswordResetOtp = async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const otp = String(req.body?.otp || '').trim();
+    if (!email || !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+            code: 'OTP_REQUIRED',
+            message: 'Enter your email and the 6-digit password reset code.'
+        });
+    }
+
+    try {
+        const user = await User.findOne({ email }).select(PASSWORD_RESET_FIELDS);
+        if (!user) {
+            return res.status(404).json({
+                code: 'ACCOUNT_NOT_FOUND',
+                message: 'No account exists for this email. Please create an account first.'
+            });
+        }
+        if (!user.passwordResetOtpHash || !user.passwordResetOtpExpiresAt) {
+            return res.status(400).json({
+                code: 'OTP_NOT_AVAILABLE',
+                message: 'No active password reset code was found. Request a new code.'
+            });
+        }
+
+        const expiresAt = new Date(user.passwordResetOtpExpiresAt).getTime();
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+            clearPasswordResetOtp(user);
+            await user.save();
+            return res.status(400).json({
+                code: 'OTP_EXPIRED',
+                message: 'This password reset code has expired. Request a new code.'
+            });
+        }
+        if (Number(user.passwordResetOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+            clearPasswordResetOtp(user);
+            await user.save();
+            return res.status(429).json({
+                code: 'OTP_TOO_MANY_ATTEMPTS',
+                message: 'Too many incorrect attempts. Request a new password reset code.'
+            });
+        }
+
+        const matches = await verifyOtpHash(otp, user.passwordResetOtpHash);
+        if (!matches) {
+            user.passwordResetOtpAttempts = Number(user.passwordResetOtpAttempts || 0) + 1;
+            const attemptsLeft = MAX_OTP_ATTEMPTS - user.passwordResetOtpAttempts;
+            if (attemptsLeft <= 0) {
+                clearPasswordResetOtp(user);
+                await user.save();
+                return res.status(429).json({
+                    code: 'OTP_TOO_MANY_ATTEMPTS',
+                    message: 'Too many incorrect attempts. Request a new password reset code.'
+                });
+            }
+            await user.save();
+            return res.status(400).json({
+                code: 'OTP_INCORRECT',
+                attemptsLeft,
+                message: 'Incorrect verification code. Check your email and try again.'
+            });
+        }
+
+        const resetToken = crypto.randomBytes(32).toString('hex');
+        user.passwordResetOtpHash = null;
+        user.passwordResetOtpExpiresAt = null;
+        user.passwordResetOtpAttempts = 0;
+        user.passwordResetTokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+        user.passwordResetTokenExpiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS);
+        await user.save();
+
+        return res.status(200).json({
+            code: 'PASSWORD_RESET_OTP_VERIFIED',
+            resetToken,
+            expiresInSeconds: PASSWORD_RESET_TOKEN_TTL_MS / 1000,
+            message: 'Email verified. Create a new password to finish resetting your account.'
+        });
+    } catch (error) {
+        console.error('Password reset OTP verification failed:', error.code || error.name);
+        return res.status(500).json({
+            code: 'PASSWORD_RESET_VERIFICATION_FAILED',
+            message: 'We could not verify the code. Please try again.'
+        });
+    }
+};
+
+const resetPassword = async (req, res) => {
+    const resetToken = String(req.body?.resetToken || '').trim();
+    const password = String(req.body?.password || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+
+    if (password.length < 8) {
+        return res.status(400).json({
+            code: 'PASSWORD_TOO_SHORT',
+            message: 'Create a password with at least 8 characters.'
+        });
+    }
+    if (password !== confirmPassword) {
+        return res.status(400).json({
+            code: 'PASSWORDS_DO_NOT_MATCH',
+            message: 'The passwords do not match.'
+        });
+    }
+    if (!/^[a-f0-9]{64}$/i.test(resetToken)) {
+        return res.status(401).json({
+            code: 'PASSWORD_RESET_SESSION_EXPIRED',
+            message: 'Verify your email with a new code before resetting your password.'
+        });
+    }
+
+    try {
+        const passwordResetTokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+        const passwordHash = await bcrypt.hash(password, 10);
+        const user = await User.findOneAndUpdate({
+            passwordResetTokenHash,
+            passwordResetTokenExpiresAt: { $gt: new Date() }
+        }, {
+            $set: {
+                password: passwordHash,
+                verified: true,
+                passwordResetOtpHash: null,
+                passwordResetOtpExpiresAt: null,
+                passwordResetOtpAttempts: 0,
+                passwordResetOtpLastSentAt: null,
+                passwordResetTokenHash: null,
+                passwordResetTokenExpiresAt: null,
+                otpHash: null,
+                otpExpiresAt: null,
+                otpAttempts: 0,
+                otpLastSentAt: null
+            }
+        }, { new: true, runValidators: true });
+
+        if (!user) {
+            return res.status(401).json({
+                code: 'PASSWORD_RESET_SESSION_EXPIRED',
+                message: 'Your password reset session expired. Verify your email with a new code.'
+            });
+        }
+
+        return res.status(200).json({
+            code: 'PASSWORD_RESET',
+            message: 'Your password has been reset. Sign in with your new password.'
+        });
+    } catch (error) {
+        console.error('Password reset failed:', error.code || error.name);
+        return res.status(500).json({
+            code: 'PASSWORD_RESET_FAILED',
+            message: 'We could not save your new password. Please try again.'
         });
     }
 };
@@ -882,6 +1120,9 @@ module.exports = {
     verifyOtp,
     requestLoginOtp,
     resendOtp,
+    requestPasswordResetOtp,
+    verifyPasswordResetOtp,
+    resetPassword,
     completeRegistration,
     requestPhoneChangeOtp,
     verifyPhoneChangeOtp,

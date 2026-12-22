@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const Product = require('../model/Product');
+const Review = require('../model/Review');
 const { uploadUniqueImage } = require('../utils/cloudinaryImage');
+const { productHighlights } = require('../utils/productCare');
 const fs = require('fs');
 
 async function uploadToCloudinary(file, product) {
@@ -64,6 +66,32 @@ function validateProductInput(input, { partial = false } = {}) {
     if (values.stock !== undefined && (!Number.isInteger(values.stock) || values.stock < 0 || values.stock > 1000000)) {
         throw Object.assign(new Error('Stock must be a whole number from 0 to 1,000,000.'), { status: 400 });
     }
+    for (const field of ['benefits', 'galleryImages']) {
+        if (input[field] === undefined) continue;
+        let list;
+        try { list = typeof input[field] === 'string' ? JSON.parse(input[field]) : input[field]; }
+        catch { throw Object.assign(new Error(`${field} must be a valid list.`), { status: 400 }); }
+        const maximum = field === 'benefits' ? 12 : 6;
+        if (!Array.isArray(list) || list.length > maximum) {
+            throw Object.assign(new Error(`${field} must contain at most ${maximum} entries.`), { status: 400 });
+        }
+        if (field === 'benefits') {
+            values.benefits = list.map((entry) => {
+                const ingredient = typeof entry?.ingredient === 'string' ? entry.ingredient.trim() : '';
+                const effect = typeof entry?.effect === 'string' ? entry.effect.trim() : '';
+                if (!ingredient || ingredient.length > 100 || !effect || effect.length > 350) {
+                    throw Object.assign(new Error('Each benefit needs an ingredient or highlight (up to 100 characters) and its effect (up to 350 characters).'), { status: 400 });
+                }
+                return { ingredient, effect };
+            });
+        } else {
+            const urls = list.map((url) => typeof url === 'string' ? imageUrlFromInput(url) : '');
+            if (urls.some((url) => !url || url.length > 2048)) {
+                throw Object.assign(new Error('Gallery images must be secure URLs from this account’s Cloudinary library.'), { status: 400 });
+            }
+            values.galleryImages = [...new Set(urls)];
+        }
+    }
     return values;
 }
 
@@ -93,7 +121,15 @@ function sendProductError(res, error) {
 async function getProducts(req, res) {
     try {
         const products = await Product.find({ isActive: { $ne: false } }).sort({ createdAt: -1 });
-        return res.status(200).json(products);
+        const summaries = await Review.aggregate([
+            { $match: { product: { $in: products.map((product) => product._id) }, visibility: { $ne: 'hidden' }, withdrawnAt: null } },
+            { $group: { _id: '$product', rating: { $avg: '$rating' }, numReviews: { $sum: 1 } } }
+        ]);
+        const byProduct = new Map(summaries.map((summary) => [String(summary._id), summary]));
+        return res.status(200).json(products.map((product) => {
+            const summary = byProduct.get(String(product._id));
+            return { ...product.toObject(), rating: summary?.rating || 0, numReviews: summary?.numReviews || 0 };
+        }));
     } catch (error) {
         console.error('Could not list products:', error.message);
         return res.status(500).json({ message: 'Products could not be loaded.' });
@@ -115,7 +151,7 @@ async function getProductById(req, res) {
     try {
         const product = await Product.findById(req.params.id);
         if (!product || product.isActive === false) return res.status(404).json({ message: 'Product not found.' });
-        return res.status(200).json(product);
+        return res.status(200).json({ ...product.toObject(), benefits: productHighlights(product) });
     } catch (error) {
         console.error('Could not load product:', error.message);
         return res.status(500).json({ message: 'Product could not be loaded.' });

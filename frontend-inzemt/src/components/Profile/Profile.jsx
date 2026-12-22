@@ -6,6 +6,25 @@ import MyOrders from "./MyOrders";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const INITIAL_COOLDOWN_TICK = Date.now();
+
+function PasswordVisibilityToggle({ visible, onToggle, label }) {
+    return (
+        <button
+            type="button"
+            onClick={onToggle}
+            aria-label={visible ? "Hide " + label : "Show " + label}
+            title={visible ? "Hide " + label : "Show " + label}
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-[#6b665f] hover:text-[#292929]"
+        >
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                {visible
+                    ? <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>
+                    : <><path d="M3 3 21 21" /><path d="M10.6 5.1A11.5 11.5 0 0 1 12 5c6.4 0 10 7 10 7a16 16 0 0 1-3 3.7M6.2 6.2C3.5 8.1 2 12 2 12s3.6 7 10 7c1.2 0 2.3-.2 3.3-.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>}
+            </svg>
+        </button>
+    );
+}
+
 function Profile() {
     const { session, saveSession, signOut } = useAuth();
     const navigate = useNavigate();
@@ -21,6 +40,13 @@ function Profile() {
     const [newPassword, setNewPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [otp, setOtp] = useState("");
+    const [passwordResetOtp, setPasswordResetOtp] = useState("");
+    const [passwordResetToken, setPasswordResetToken] = useState("");
+    const [resetNewPassword, setResetNewPassword] = useState("");
+    const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+    const [showLoginPassword, setShowLoginPassword] = useState(false);
+    const [showResetNewPassword, setShowResetNewPassword] = useState(false);
+    const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
     const [phoneChangeOtp, setPhoneChangeOtp] = useState("");
     const [phoneChangeOtpPending, setPhoneChangeOtpPending] = useState(false);
     const [setupToken, setSetupToken] = useState("");
@@ -42,17 +68,22 @@ function Profile() {
     const [notice, setNotice] = useState("");
     const [otpPopup, setOtpPopup] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isOtpRequestPending, setIsOtpRequestPending] = useState(false);
     const [cooldownTick, setCooldownTick] = useState(INITIAL_COOLDOWN_TICK);
 
-    const cooldownKey = (address) => "inzemt-otp-resend:" + address.trim().toLowerCase();
+    const cooldownKey = (address, purpose = "account") => {
+        const key = "inzemt-otp-resend:" + address.trim().toLowerCase();
+        return purpose === "password-reset" ? key + ":password-reset" : key;
+    };
+    const resendPurpose = mode === "verifyPasswordReset" ? "password-reset" : "account";
     const remainingResendSeconds = Math.max(0, Math.ceil((
-        Number(sessionStorage.getItem(cooldownKey(verifyEmail)) || 0) - cooldownTick
+        Number(sessionStorage.getItem(cooldownKey(verifyEmail, resendPurpose)) || 0) - cooldownTick
     ) / 1000));
     const cityOptions = INDIA_LOCATIONS[profileAddress.state] || [];
 
-    function startResendCountdown(address, seconds = 15 * 60) {
+    function startResendCountdown(address, seconds = 15 * 60, purpose = "account") {
         const availableAt = Date.now() + Math.max(0, Number(seconds) || 0) * 1000;
-        sessionStorage.setItem(cooldownKey(address), String(availableAt));
+        sessionStorage.setItem(cooldownKey(address, purpose), String(availableAt));
         setCooldownTick(Date.now());
     }
 
@@ -181,9 +212,13 @@ function Profile() {
     async function handleRegister(event) {
         event.preventDefault();
         clearMessages();
-        setIsSubmitting(true);
+        const nextEmail = email.trim();
+        setVerifyEmail(nextEmail);
+        setOtp("");
+        setMode("verify");
+        setNotice("Enter the 6-digit code for this email once it arrives.");
+        setIsOtpRequestPending(true);
         try {
-            const nextEmail = email.trim();
             const { response, data } = await postAuth("register", { email: nextEmail });
             if (!response.ok) {
                 if (data.code === "USER_ALREADY_EXISTS") {
@@ -192,23 +227,27 @@ function Profile() {
                 }
                 throw new Error(data.message || "We couldn't create your account. Please try again.");
             }
-            setVerifyEmail(data.email || nextEmail);
-            setOtp("");
-            setMode("verify");
-            startResendCountdown(data.email || nextEmail, data.retryAfterSeconds);
+            const registeredEmail = data.email || nextEmail;
+            setVerifyEmail(registeredEmail);
+            startResendCountdown(registeredEmail, data.retryAfterSeconds);
             setNotice(data.message || "A verification code was sent to your email.");
         } catch (requestError) {
+            setNotice("");
             setError(requestError.message || "The server could not be reached. Please try again.");
         } finally {
-            setIsSubmitting(false);
+            setIsOtpRequestPending(false);
         }
     }
 
     async function handleRequestLoginOtp() {
         clearMessages();
-        setIsSubmitting(true);
+        const nextEmail = email.trim();
+        setVerifyEmail(nextEmail);
+        setOtp("");
+        setMode("verify");
+        setNotice("Enter the 6-digit code for this email once it arrives.");
+        setIsOtpRequestPending(true);
         try {
-            const nextEmail = email.trim();
             const { response, data } = await postAuth("request-login-otp", { email: nextEmail });
             if (!response.ok) {
                 if (data.code === "ACCOUNT_NOT_FOUND") {
@@ -217,15 +256,13 @@ function Profile() {
                 }
                 throw new Error(data.message || "We couldn't send a sign-in code.");
             }
-            setVerifyEmail(nextEmail);
-            setOtp("");
-            setMode("verify");
             if (data.code === "OTP_SENT") startResendCountdown(nextEmail, data.retryAfterSeconds);
             setNotice(data.message || "If an account exists for this email, a code has been sent.");
         } catch (requestError) {
+            setNotice("");
             setError(requestError.message || "The server could not be reached. Please try again.");
         } finally {
-            setIsSubmitting(false);
+            setIsOtpRequestPending(false);
         }
     }
 
@@ -269,8 +306,9 @@ function Profile() {
     }
 
     async function handleResendOtp() {
+        if (isOtpRequestPending) return;
         clearMessages();
-        setIsSubmitting(true);
+        setIsOtpRequestPending(true);
         try {
             const { response, data } = await postAuth("resend-otp", { email: verifyEmail.trim() });
             if (!response.ok) {
@@ -283,6 +321,114 @@ function Profile() {
             }
             startResendCountdown(verifyEmail, data.retryAfterSeconds);
             setNotice(data.message || "If an account exists for this email, a new code has been sent.");
+        } catch (requestError) {
+            setError(requestError.message || "The server could not be reached. Please try again.");
+        } finally {
+            setIsOtpRequestPending(false);
+        }
+    }
+
+    async function handleRequestPasswordResetOtp(event) {
+        event.preventDefault();
+        clearMessages();
+        const nextEmail = email.trim();
+        setEmail(nextEmail);
+        setVerifyEmail(nextEmail);
+        setPasswordResetOtp("");
+        setPasswordResetToken("");
+        setMode("verifyPasswordReset");
+        setNotice("Enter the 6-digit code for this email once it arrives.");
+        setIsOtpRequestPending(true);
+        try {
+            const { response, data } = await postAuth("forgot-password/request-otp", { email: nextEmail });
+            if (!response.ok) {
+                if (data.code === "ACCOUNT_NOT_FOUND") setMode("forgotPassword");
+                if (data.retryAfterSeconds) {
+                    startResendCountdown(nextEmail, data.retryAfterSeconds, "password-reset");
+                }
+                throw new Error(data.message || "We couldn't request a password reset code.");
+            }
+            startResendCountdown(nextEmail, data.retryAfterSeconds, "password-reset");
+            setNotice(data.message || "A password reset code was sent to your registered email address.");
+        } catch (requestError) {
+            setNotice("");
+            setError(requestError.message || "The server could not be reached. Please try again.");
+        } finally {
+            setIsOtpRequestPending(false);
+        }
+    }
+
+    async function handleResendPasswordResetOtp() {
+        if (isOtpRequestPending) return;
+        clearMessages();
+        setIsOtpRequestPending(true);
+        try {
+            const { response, data } = await postAuth("forgot-password/request-otp", { email: verifyEmail.trim() });
+            if (!response.ok) {
+                if (data.retryAfterSeconds) {
+                    startResendCountdown(verifyEmail, data.retryAfterSeconds, "password-reset");
+                }
+                throw new Error(data.message || "We couldn't send another password reset code.");
+            }
+            startResendCountdown(verifyEmail, data.retryAfterSeconds, "password-reset");
+            setNotice(data.message || "A new password reset code was sent to your registered email address.");
+        } catch (requestError) {
+            setError(requestError.message || "The server could not be reached. Please try again.");
+        } finally {
+            setIsOtpRequestPending(false);
+        }
+    }
+
+    async function handleVerifyPasswordResetOtp(event) {
+        event.preventDefault();
+        clearMessages();
+        setIsSubmitting(true);
+        try {
+            const { response, data } = await postAuth("forgot-password/verify-otp", {
+                email: verifyEmail.trim(),
+                otp: passwordResetOtp.trim(),
+            });
+            if (!response.ok) {
+                throw new Error(data.message || "The password reset code could not be accepted.");
+            }
+            if (!data.resetToken) throw new Error("The server did not start a password reset session.");
+            setPasswordResetToken(data.resetToken);
+            setPasswordResetOtp("");
+            setMode("resetPassword");
+            setNotice(data.message || "Email verified. Create a new password.");
+        } catch (requestError) {
+            setError(requestError.message || "The server could not be reached. Please try again.");
+        } finally {
+            setIsSubmitting(false);
+        }
+    }
+
+    async function handleResetPassword(event) {
+        event.preventDefault();
+        clearMessages();
+        if (resetNewPassword !== resetConfirmPassword) {
+            setError("The passwords do not match. Enter the same password in both boxes.");
+            return;
+        }
+        setIsSubmitting(true);
+        try {
+            const { response, data } = await postAuth("forgot-password/reset", {
+                resetToken: passwordResetToken,
+                password: resetNewPassword,
+                confirmPassword: resetConfirmPassword,
+            });
+            if (!response.ok) {
+                throw new Error(data.message || "We couldn't save your new password.");
+            }
+            setPassword("");
+            setResetNewPassword("");
+            setResetConfirmPassword("");
+            setPasswordResetToken("");
+            setPasswordResetOtp("");
+            setShowResetNewPassword(false);
+            setShowResetConfirmPassword(false);
+            setMode("login");
+            setNotice(data.message || "Your password has been reset. Sign in with your new password.");
         } catch (requestError) {
             setError(requestError.message || "The server could not be reached. Please try again.");
         } finally {
@@ -621,6 +767,14 @@ function Profile() {
                         <button type="button" role="tab" aria-selected={mode === "register"} onClick={() => changeMode("register")} className={mode === "register" ? "min-h-11 rounded-lg bg-white px-3 text-sm font-semibold text-[#292929] shadow-sm" : "min-h-11 rounded-lg px-3 text-sm font-medium text-[#6b665f]"}>Create account</button>
                     </div>
                 )}
+                {!session && ["forgotPassword", "verifyPasswordReset", "resetPassword"].includes(mode) && (
+                    <ol className="mb-7 grid grid-cols-3 gap-2 text-center text-[11px] font-medium sm:text-xs" aria-label="Password reset steps">
+                        {["Email", "Verify", "New password"].map((step, index) => {
+                            const activeIndex = mode === "forgotPassword" ? 0 : mode === "verifyPasswordReset" ? 1 : 2;
+                            return <li key={step} className={index <= activeIndex ? "rounded-full bg-[#fff1df] px-2 py-2 text-[#b86d18]" : "rounded-full bg-[#f4f2ef] px-2 py-2 text-[#817a72]"}>{index + 1}. {step}</li>;
+                        })}
+                    </ol>
+                )}
                 {!session && ["register", "verify", "finishSignup"].includes(mode) && (
                     <ol className="mb-7 grid grid-cols-3 gap-2 text-center text-[11px] font-medium sm:text-xs" aria-label="Account creation steps">
                         {["Email", "Verify", "Account"].map((step, index) => {
@@ -804,11 +958,85 @@ function Profile() {
                             </button>
                         </form>
                     </>
+                ) : mode === "forgotPassword" ? (
+                    <>
+                        <h1 className="mb-3 text-3xl font-semibold text-[#34312d]">Forgot your password?</h1>
+                        <p className="mb-8 text-sm leading-6 text-[#6b665f]">Enter the email address on your account. A reset code is sent only when the account is registered.</p>
+                        <form onSubmit={handleRequestPasswordResetOtp} className="space-y-5">
+                            <label className="block text-sm font-medium text-[#34312d]">
+                                Registered email address
+                                <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required maxLength={160} className={inputClass} />
+                            </label>
+                            {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+                            {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+                            <button type="submit" disabled={isOtpRequestPending} className={primaryButtonClass}>
+                                Send password reset code
+                            </button>
+                            <button type="button" onClick={() => changeMode("login")} className="w-full text-sm text-[#89571e] underline">
+                                Back to sign in
+                            </button>
+                        </form>
+                    </>
+                ) : mode === "verifyPasswordReset" ? (
+                    <>
+                        <h1 className="mb-3 text-3xl font-semibold text-[#34312d]">Verify your account</h1>
+                        <p className="mb-3 text-sm leading-6 text-[#6b665f]">Enter the 6-digit code for <strong>{verifyEmail}</strong> once it arrives.</p>
+                        <p className="mb-8 text-xs leading-5 text-[#817a72]">The code is valid for 10 minutes. You can request another in {countdownLabel}.</p>
+                        <form onSubmit={handleVerifyPasswordResetOtp} className="space-y-5">
+                            <label className="block text-sm font-medium text-[#34312d]">
+                                Verification code
+                                <input type="text" value={passwordResetOtp} onChange={(event) => setPasswordResetOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required className={inputClass + " tracking-[0.35em]"} />
+                            </label>
+                            {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+                            {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+                            <button type="submit" disabled={isSubmitting} className={primaryButtonClass}>
+                                {isSubmitting ? "Verifying…" : "Verify code"}
+                            </button>
+                            <button type="button" onClick={handleResendPasswordResetOtp} disabled={isSubmitting || isOtpRequestPending || remainingResendSeconds > 0} className={secondaryButtonClass}>
+                                {remainingResendSeconds > 0 ? "Resend code in " + countdownLabel : "Send a new code"}
+                            </button>
+                            <button type="button" onClick={() => { setEmail(verifyEmail); changeMode("forgotPassword"); }} className="w-full text-sm text-[#89571e] underline">
+                                Use a different email
+                            </button>
+                            <button type="button" onClick={() => changeMode("login")} className="w-full text-sm text-[#89571e] underline">
+                                Back to sign in
+                            </button>
+                        </form>
+                    </>
+                ) : mode === "resetPassword" ? (
+                    <>
+                        <h1 className="mb-3 text-3xl font-semibold text-[#34312d]">Create a new password</h1>
+                        <p className="mb-8 text-sm leading-6 text-[#6b665f]">Email verified for <strong>{verifyEmail}</strong>. Choose a password with at least 8 characters.</p>
+                        <form onSubmit={handleResetPassword} className="space-y-5">
+                            <label className="block text-sm font-medium text-[#34312d]">
+                                New password
+                                <div className="relative mt-2">
+                                    <input type={showResetNewPassword ? "text" : "password"} value={resetNewPassword} onChange={(event) => setResetNewPassword(event.target.value)} autoComplete="new-password" minLength={8} required className={inputClass.replace("mt-2 ", "") + " pr-12"} />
+                                    <PasswordVisibilityToggle visible={showResetNewPassword} onToggle={() => setShowResetNewPassword((visible) => !visible)} label="new password" />
+                                </div>
+                            </label>
+                            <label className="block text-sm font-medium text-[#34312d]">
+                                Confirm new password
+                                <div className="relative mt-2">
+                                    <input type={showResetConfirmPassword ? "text" : "password"} value={resetConfirmPassword} onChange={(event) => setResetConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} required className={inputClass.replace("mt-2 ", "") + " pr-12"} />
+                                    <PasswordVisibilityToggle visible={showResetConfirmPassword} onToggle={() => setShowResetConfirmPassword((visible) => !visible)} label="confirm password" />
+                                </div>
+                            </label>
+                            {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+                            {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+                            <button type="submit" disabled={isSubmitting || !passwordResetToken} className={primaryButtonClass}>
+                                {isSubmitting ? "Saving password…" : "Save new password"}
+                            </button>
+                            <button type="button" onClick={() => changeMode("login")} className="w-full text-sm text-[#89571e] underline">
+                                Back to sign in
+                            </button>
+                        </form>
+                    </>
                 ) : mode === "verify" ? (
                     <>
                         <h1 className="mb-3 text-3xl font-semibold text-[#34312d]">Verify your email</h1>
                         <p className="mb-3 text-sm leading-6 text-[#6b665f]">
-                            Enter the 6-digit code sent to <strong>{verifyEmail}</strong>.
+                            Enter the 6-digit code for <strong>{verifyEmail}</strong> once it arrives.
                         </p>
                         <p className="mb-8 text-xs leading-5 text-[#817a72]">The code is valid for 10 minutes. A new code will be available in {countdownLabel}.</p>
                         <form onSubmit={handleVerifyOtp} className="space-y-5">
@@ -832,7 +1060,7 @@ function Profile() {
                             <button type="submit" disabled={isSubmitting} className={primaryButtonClass}>
                                 {isSubmitting ? "Verifying…" : "Verify and continue"}
                             </button>
-                            <button type="button" onClick={handleResendOtp} disabled={isSubmitting || remainingResendSeconds > 0} className={secondaryButtonClass}>
+                            <button type="button" onClick={handleResendOtp} disabled={isSubmitting || isOtpRequestPending || remainingResendSeconds > 0} className={secondaryButtonClass}>
                                 {remainingResendSeconds > 0 ? `Resend code in ${countdownLabel}` : "Send a new code"}
                             </button>
                             <button type="button" onClick={() => changeMode("login")} className="w-full text-sm text-[#89571e] underline">
@@ -862,8 +1090,8 @@ function Profile() {
                             </label>
                             {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
                             {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
-                            <button type="submit" disabled={isSubmitting} className={primaryButtonClass}>
-                                {isSubmitting ? "Sending code…" : "Send verification code"}
+                            <button type="submit" disabled={isOtpRequestPending} className={primaryButtonClass}>
+                                Send verification code
                             </button>
                         </form>
                     </>
@@ -930,21 +1158,28 @@ function Profile() {
                             </label>
                             <label className="block text-sm font-medium text-[#34312d]">
                                 Password
-                                <input
-                                    type="password"
-                                    value={password}
-                                    onChange={(event) => setPassword(event.target.value)}
-                                    autoComplete="current-password"
-                                    required
-                                    className={inputClass}
-                                />
+                                <div className="relative mt-2">
+                                    <input type={showLoginPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required className={inputClass.replace("mt-2 ", "") + " pr-12"} />
+                                    <PasswordVisibilityToggle visible={showLoginPassword} onToggle={() => setShowLoginPassword((visible) => !visible)} label="password" />
+                                </div>
                             </label>
                             {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
                             {notice && <p role="status" className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
                             <button type="submit" disabled={isSubmitting} className={primaryButtonClass}>
                                 {isSubmitting ? "Signing in…" : "Sign in with password"}
                             </button>
-                            <button type="button" onClick={handleRequestLoginOtp} disabled={isSubmitting || !email.trim()} className={secondaryButtonClass}>
+                            <button type="button" onClick={() => {
+                                clearMessages();
+                                setVerifyEmail(email.trim());
+                                setPasswordResetOtp("");
+                                setPasswordResetToken("");
+                                setResetNewPassword("");
+                                setResetConfirmPassword("");
+                                setMode("forgotPassword");
+                            }} disabled={isSubmitting} className="w-full text-right text-sm text-[#89571e] underline">
+                                Forgot password?
+                            </button>
+                            <button type="button" onClick={handleRequestLoginOtp} disabled={isSubmitting || isOtpRequestPending || !email.trim()} className={secondaryButtonClass}>
                                 Send me a sign-in code
                             </button>
                             <button type="button" onClick={() => changeMode("register")} className="w-full text-sm text-[#89571e] underline">

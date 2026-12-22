@@ -1,5 +1,5 @@
 
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 
@@ -21,6 +21,10 @@ import OrderDetails from './components/Profile/OrderDetails.jsx'
 import Wishlist from './components/Wishlist/Wishlist.jsx'
 import AdminDashboard from './components/Admin/AdminDashboard.jsx'
 
+// The application entry point owns this route and does not use Fast Refresh.
+// eslint-disable-next-line react-refresh/only-export-components
+const ProductDetail = lazy(() => import('./components/ProductDetail/ProductDetail.jsx'))
+
 const router = createBrowserRouter([
   {
     path: '/',
@@ -29,6 +33,7 @@ const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'about', element: <About /> },
       { path: 'shop', element: <Shop /> },
+      { path: 'shop/:id', element: <Suspense fallback={<main role="status">Loading product…</main>}><ProductDetail /></Suspense> },
       { path: 'checkout', element: <Checkout /> },
       { path: 'ingredients', element: <Ingredients /> },
       { path: 'privacy', element: <PrivacyPolicy /> },

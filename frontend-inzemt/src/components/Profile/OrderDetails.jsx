@@ -185,7 +185,9 @@ export default function OrderDetails() {
 
                     <section className="mt-6 border-t border-[#eee8de] pt-5" aria-labelledby="items-title">
                         <h2 id="items-title" className="font-semibold">Items</h2>
-                        <ul className="mt-3 space-y-3">{(order.items || []).map((item, index) => <li key={`${item.product}-${index}`} className="flex justify-between gap-3 text-sm"><span>{item.name} × {item.quantity}</span><strong>{money(Number(item.price) * Number(item.quantity) * 100)}</strong></li>)}</ul>
+                        <ul className="mt-3 space-y-3">{(order.items || []).map((item, index) => <li key={`${item.product}-${index}`} className="flex justify-between gap-3 text-sm"><span>{item.name} × {item.quantity}
+                            {item.product && !testOrder && order.paymentStatus === "paid" && order.orderStatus !== "cancelled" && ["none", "failed", undefined].includes(order.refundStatus) && !Number(order.refundedAmount) && <Link to={`/shop/${item.product}#reviews`} className="mt-1 block text-xs font-semibold text-[#a9510b] underline">Review this product</Link>}
+                        </span><strong>{money(Number(item.price) * Number(item.quantity) * 100)}</strong></li>)}</ul>
                     </section>
                 </>}
                 <Link to="/profile" className="mt-7 inline-flex text-sm font-semibold text-[#89571e] underline underline-offset-4">Back to my orders</Link>

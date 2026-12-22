@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useCart } from "../../context/useCart";
 import { useAuth } from "../../context/AuthContext";
@@ -105,6 +105,10 @@ export default function Checkout() {
     const [failure, setFailure] = useState(null);
     const [pending, setPending] = useState(null);
     const [testPaymentEnabled, setTestPaymentEnabled] = useState(false);
+    const checkoutView = processing ? "processing" : pending ? "pending" : failure ? "failure" : step;
+    useLayoutEffect(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }, [checkoutView]);
     const { products: catalog } = useProducts();
     const amount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const displayAmount = serverAmount ?? amount;
