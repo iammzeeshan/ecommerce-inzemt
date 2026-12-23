@@ -4,8 +4,8 @@ import { useAuth } from "../../context/AuthContext";
 import { invalidateProductsCache } from "../../data/useProducts";
 import AdminAnalyticsCharts from "./AdminAnalyticsCharts";
 import ReviewModeration from "./ReviewModeration";
+import { API_BASE_URL } from "../../api";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const ORDER_STATUSES = ["pending", "shipped", "delivered", "cancelled"];
 const TEST_SHIPMENT_STEPS = [
     ["shipment_booked", "Order booked"], ["awb_assigned", "Tracking ID assigned"],

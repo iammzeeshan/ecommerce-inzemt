@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { CartContext } from "./CartContext";
 import { readAuthSession, useAuth } from "./AuthContext";
+import { API_BASE_URL } from "../api";
 
 const GUEST_STORAGE_KEY = "inzemt-cart";
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 function userStorageKey(userId) {
     return `inzemt-cart:${userId}`;

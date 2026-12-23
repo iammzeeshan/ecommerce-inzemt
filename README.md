@@ -6,8 +6,12 @@ A React/Vite storefront with an Express API, MongoDB Atlas products and orders, 
 
 1. In `backend-inzemt`, install dependencies and copy `.env.example` to `.env`.
 2. Set MongoDB, JWT, Razorpay **test** credentials, Cloudinary values, and SMTP email credentials in `backend-inzemt/.env`. Email is required for account OTPs and phone-change codes. Keep API secrets on the backend; do not add them to any `VITE_*` variable.
-3. In `frontend-inzemt`, install dependencies. Set `VITE_API_BASE_URL` only when the API is not served through the local Vite proxy.
+3. In `frontend-inzemt`, install dependencies. Leave `VITE_API_URL` blank locally to use the Vite `/api` proxy. For the Cloudflare production build, set `VITE_API_URL` to the public Render backend origin (for example, `https://<your-service>.onrender.com`). The value may include a trailing `/api`; the frontend normalizes it so API paths are not duplicated.
 4. Start the backend with `npm run dev` from `backend-inzemt`, then start the frontend with `npm run dev` from `frontend-inzemt`.
+
+## Production API configuration
+
+Set `VITE_API_URL=https://ecommerce-inzemt.onrender.com` in Cloudflare's frontend build environment; it is a public API address, not a secret. The backend allows the production storefront origin `https://ecommerce-inzemt.inzemtsupport.workers.dev` and any additional exact origins listed in Render's `CORS_ORIGINS`. Set `STORE_FRONTEND_URL` to that storefront origin for customer links in emails. Keep MongoDB, Cloudinary API, Razorpay, JWT, and SMTP credentials exclusively in Render backend environment variables.
 
 ## Product images and Cloudinary
 

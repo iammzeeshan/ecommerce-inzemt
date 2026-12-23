@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { products as fallbackProducts } from "./products";
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+import { API_BASE_URL } from "../api";
 
 let cache = null;
 let inflight = null;
@@ -49,21 +47,27 @@ function loadCatalog() {
 export function useProducts() {
     const [attempt, setAttempt] = useState(0);
     const [state, setState] = useState(() => ({
-        products: cache || fallbackProducts,
+        products: cache || [],
         loading: !cache,
         fromServer: Boolean(cache),
+        error: "",
     }));
     const retry = useCallback(() => {
         invalidateProductsCache();
-        setState((current) => ({ ...current, loading: true }));
+        setState((current) => ({ ...current, loading: true, error: "" }));
         setAttempt((value) => value + 1);
     }, []);
 
     useEffect(() => {
         let active = true;
         loadCatalog()
-            .then((list) => active && setState({ products: list, loading: false, fromServer: true }))
-            .catch(() => active && setState({ products: fallbackProducts, loading: false, fromServer: false }));
+            .then((list) => active && setState({ products: list, loading: false, fromServer: true, error: "" }))
+            .catch((failure) => active && setState({
+                products: [],
+                loading: false,
+                fromServer: false,
+                error: failure.message || "Products could not be loaded.",
+            }));
         return () => { active = false; };
     }, [attempt]);
 

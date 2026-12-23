@@ -73,10 +73,13 @@ app.use(helmet({
     },
     crossOriginEmbedderPolicy: false
 }));
-const configuredOrigins = (process.env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174")
+const configuredOrigins = [
+    ...(process.env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174")
     .split(",")
     .map((origin) => origin.trim())
-    .filter(Boolean);
+    .filter(Boolean),
+    "https://ecommerce-inzemt.inzemtsupport.workers.dev"
+];
 app.use(cors({
     origin(origin, callback) {
         if (!origin || configuredOrigins.includes(origin)) return callback(null, true);

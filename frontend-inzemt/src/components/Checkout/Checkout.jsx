@@ -3,9 +3,9 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { useCart } from "../../context/useCart";
 import { useAuth } from "../../context/AuthContext";
 import { invalidateProductsCache, useProducts } from "../../data/useProducts";
+import { API_BASE_URL } from "../../api";
 import "./Checkout.css";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const money = (value) => "₹" + Number(value).toLocaleString("en-IN");
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 const normalizeTitle = (value) => String(value || "").trim().replace(/[.\s]+$/, "").replace(/\s+/g, " ").toLowerCase();
