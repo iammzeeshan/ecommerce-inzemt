@@ -3,8 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { INDIA_LOCATIONS, INDIA_STATES } from "../../data/indiaLocations";
 import MyOrders from "./MyOrders";
-import { API_BASE_URL } from "../../api";
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const INITIAL_COOLDOWN_TICK = Date.now();
 
 function PasswordVisibilityToggle({ visible, onToggle, label }) {

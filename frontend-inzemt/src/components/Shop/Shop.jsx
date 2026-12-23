@@ -7,7 +7,7 @@ import { queueWishlistForAuth, useWishlist } from "../../context/WishlistContext
 
 const Shop = () => {
     const { addToCart, items: cartItems } = useCart();
-    const { products, loading, fromServer, retry, error } = useProducts();
+    const { products, loading, fromServer, retry } = useProducts();
     const { session } = useAuth();
     const { isWishlisted, toggleWishlist } = useWishlist();
     const navigate = useNavigate();
@@ -33,8 +33,7 @@ const Shop = () => {
                             OUR PRODUCTS
                         </h1>
                     </div>
-                    {loading && <p role="status" className="mb-6 text-sm text-gray-600">Loading products…</p>}
-                    {!loading && error && <p role="alert" className="mb-6 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error} <button type="button" onClick={retry} className="font-semibold underline">Try again</button></p>}
+                    {!loading && !fromServer && <p role="status" className="mb-6 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Live catalogue and ratings are unavailable or empty. <button type="button" onClick={retry} className="font-semibold underline">Try again</button></p>}
                     <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-6 md:gap-8 lg:gap-10 items-stretch">
                         {products.map((product) => (
                             <div id={"product-" + product.id} key={product.id} className="w-full min-w-0 flex scroll-mt-8">

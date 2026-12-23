@@ -6,14 +6,6 @@ const User = require('../model/User');
 const Order = require('../model/Order');
 
 test('API smoke checks: health, protected payment/admin routes, webhook signature and JSON 404', async () => {
-    const previousCorsOrigins = process.env.CORS_ORIGINS;
-    const cloudflareOrigin = 'https://ecommerce-inzemt.inzemtsupport.workers.dev';
-    const configuredOrigin = 'https://inzemt-smoke.pages.dev';
-    const configuredOrigins = String(previousCorsOrigins || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174')
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean);
-    process.env.CORS_ORIGINS = [...configuredOrigins, configuredOrigin].join(',');
     const { app } = require('../index');
     const previousWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
     const previousJwtSecret = process.env.JWT_SECRET;
@@ -38,18 +30,6 @@ test('API smoke checks: health, protected payment/admin routes, webhook signatur
         });
         assert.equal(vite5174.status, 200);
         assert.equal(vite5174.headers.get('access-control-allow-origin'), 'http://localhost:5174');
-
-        const cloudflare = await fetch(`${baseUrl}/api/health`, {
-            headers: { Origin: cloudflareOrigin }
-        });
-        assert.equal(cloudflare.status, 200);
-        assert.equal(cloudflare.headers.get('access-control-allow-origin'), cloudflareOrigin);
-
-        const configuredPreview = await fetch(`${baseUrl}/api/health`, {
-            headers: { Origin: configuredOrigin }
-        });
-        assert.equal(configuredPreview.status, 200);
-        assert.equal(configuredPreview.headers.get('access-control-allow-origin'), configuredOrigin);
 
         const createOrder = await fetch(`${baseUrl}/api/payments/create-order`, {
             method: 'POST',
@@ -199,8 +179,6 @@ test('API smoke checks: health, protected payment/admin routes, webhook signatur
         else process.env.RAZORPAY_WEBHOOK_SECRET = previousWebhookSecret;
         if (previousShiprocketWebhookToken === undefined) delete process.env.SHIPROCKET_WEBHOOK_TOKEN;
         else process.env.SHIPROCKET_WEBHOOK_TOKEN = previousShiprocketWebhookToken;
-        if (previousCorsOrigins === undefined) delete process.env.CORS_ORIGINS;
-        else process.env.CORS_ORIGINS = previousCorsOrigins;
         server.closeAllConnections?.();
         await new Promise((resolve) => server.close(resolve));
     }

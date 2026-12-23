@@ -3,9 +3,11 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/useCart';
 import { queueWishlistForAuth, useWishlist } from '../../context/WishlistContext';
-import { API_BASE_URL } from '../../api';
+import { products as fallbackProducts } from '../../data/products';
 import ProductReviews, { Stars } from './ProductReviews';
 import './ProductDetail.css';
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 function shopShape(product) {
     return {
@@ -26,14 +28,16 @@ function ProductDetailContent({ id }) {
     const { session } = useAuth();
     const { addToCart, items } = useCart();
     const { isWishlisted, toggleWishlist } = useWishlist();
-    const [product, setProduct] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const preview = fallbackProducts.find((product) => String(product.id) === id);
+    const [product, setProduct] = useState(preview || null);
+    const [loading, setLoading] = useState(!preview);
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
     const [selectedImage, setSelectedImage] = useState(0);
     const [summary, setSummary] = useState(null);
 
     useEffect(() => {
+        if (preview) return undefined;
         const controller = new AbortController();
         fetch(API_BASE_URL + '/api/products/' + encodeURIComponent(id), { signal: controller.signal })
             .then(async (response) => {
@@ -44,7 +48,7 @@ function ProductDetailContent({ id }) {
             .catch((failure) => { if (failure.name !== 'AbortError') setError(failure.message || 'This product could not be loaded.'); })
             .finally(() => { if (!controller.signal.aborted) setLoading(false); });
         return () => controller.abort();
-    }, [id, attempt]);
+    }, [id, attempt, preview]);
 
     useEffect(() => {
         if (product && location.hash === '#reviews') {
@@ -75,9 +79,8 @@ function ProductDetailContent({ id }) {
 
     const images = [...new Set([product.image, ...(product.galleryImages || [])].filter(Boolean))];
     const stock = Number(product.stock);
-    const hasKnownStock = Number.isFinite(stock);
     const cartQuantity = items.find((item) => String(item.id) === String(product.id))?.quantity || 0;
-    const canAdd = hasKnownStock && stock > cartQuantity;
+    const canAdd = !preview && Number.isFinite(stock) && stock > cartQuantity;
     const saved = isWishlisted(product.id);
     return (
         <main className="pd-page">
@@ -102,25 +105,25 @@ function ProductDetailContent({ id }) {
                     <div className="pd-intro">
                         <p className="pd-eyebrow">{product.category || 'INZEMT soap'}</p>
                         <h1>{product.title}</h1>
-                        <button type="button" className="pd-rating-link" onClick={() => jumpTo('reviews')}>
+                        {!preview && <button type="button" className="pd-rating-link" onClick={() => jumpTo('reviews')}>
                             <Stars rating={summary?.average || 0} />
                             <span>{summary?.count ? summary.average.toFixed(1) + ' · ' + summary.count + (summary.count === 1 ? ' review' : ' reviews') : summary ? 'No reviews yet' : 'View reviews'}</span>
-                        </button>
+                        </button>}
                         <p className="pd-price">₹{Number(product.price).toLocaleString('en-IN')}</p>
                         <p className="pd-description">{product.description}</p>
-                        <p className="pd-stock">{!hasKnownStock ? 'Stock availability is unavailable' : stock > 0 ? `${stock} in stock` : 'Out of stock'}</p>
+                        <p className="pd-stock">{preview ? 'Catalogue preview · availability is currently unavailable' : stock > 0 ? 'In stock' : 'Out of stock'}</p>
                         <div className="pd-actions">
                             <button type="button" className="pd-primary" disabled={!canAdd} onClick={() => addToCart(product)}>
-                                {!hasKnownStock ? 'Stock unavailable' : stock < 1 ? 'Out of stock' : !canAdd ? 'Available quantity in cart' : 'Add to cart'}
+                                {preview ? 'Stock unavailable' : stock < 1 ? 'Out of stock' : !canAdd ? 'Available quantity in cart' : 'Add to cart'}
                             </button>
-                            <button type="button" className="pd-secondary" aria-pressed={saved} onClick={wishlist}>{saved ? 'Saved to wishlist' : 'Save to wishlist'}</button>
+                            <button type="button" className="pd-secondary" aria-pressed={saved} disabled={Boolean(preview)} onClick={wishlist}>{saved ? 'Saved to wishlist' : 'Save to wishlist'}</button>
                         </div>
                     </div>
                 </div>
                 <nav className="pd-section-nav" aria-label="Product sections">
                     <button type="button" onClick={() => jumpTo('description')}>Description</button>
                     <button type="button" onClick={() => jumpTo('benefits')}>Ingredients & benefits</button>
-                    <button type="button" onClick={() => jumpTo('reviews')}>Reviews</button>
+                    {!preview && <button type="button" onClick={() => jumpTo('reviews')}>Reviews</button>}
                 </nav>
                 <section id="description" className="pd-section">
                     <h2>Product description</h2><p>{product.description}</p>
@@ -137,7 +140,7 @@ function ProductDetailContent({ id }) {
                         <p className="pd-note">For the complete ingredient list and directions, check the product packaging.</p>
                     </> : <p>Ingredient details have not been added for this product yet. Check the product packaging for the full list.</p>}
                 </section>
-                <ProductReviews productId={product.id} onSummary={setSummary} />
+                {!preview && <ProductReviews productId={product.id} onSummary={setSummary} />}
             </div>
         </main>
     );

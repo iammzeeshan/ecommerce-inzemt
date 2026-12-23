@@ -123,7 +123,7 @@ test('shipment tracking links use the deployed storefront origin when no overrid
             shippingAddress: { name: 'Customer', phone: '9876543210', address: '12 Main Street', city: 'Pune', state: 'Maharashtra', postalCode: '411001', country: 'India' },
             shipment: { courierName: 'Blue Dart', awb: 'BD123456' }
         }, { name: 'Customer', email: 'customer@example.com' }, 'shipped');
-        assert.match(email.text, /https:\/\/ecommerce-inzemt\.inzemtsupport\.workers\.dev\/orders\/abc123/);
+        assert.match(email.text, /https:\/\/ecommerce-inzemt\.onrender\.com\/orders\/abc123/);
     } finally {
         if (original === undefined) delete process.env.STORE_FRONTEND_URL;
         else process.env.STORE_FRONTEND_URL = original;

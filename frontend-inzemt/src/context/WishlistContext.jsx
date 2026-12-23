@@ -2,9 +2,9 @@
 /* eslint-disable react-refresh/only-export-components, react-hooks/set-state-in-effect */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from './AuthContext';
-import { API_BASE_URL } from '../api';
 
 const WishlistContext = createContext(null);
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const PENDING_WISHLIST_KEY = 'inzemt-pending-wishlist';
 
 export function queueWishlistForAuth(product) {

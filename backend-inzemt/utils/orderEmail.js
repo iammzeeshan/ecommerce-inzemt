@@ -78,7 +78,7 @@ const SHIPMENT_EMAIL_STATUSES = new Set([
 ]);
 
 function getStorefrontBaseUrl() {
-    const configured = String(process.env.STORE_FRONTEND_URL || 'https://ecommerce-inzemt.inzemtsupport.workers.dev').trim();
+    const configured = String(process.env.STORE_FRONTEND_URL || 'https://ecommerce-inzemt.onrender.com').trim();
     if (!configured) return '';
     try {
         const url = new URL(configured);
